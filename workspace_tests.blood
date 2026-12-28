@@ -650,6 +650,37 @@ test "quitting ends only the automations this window started" {
     assert app.saved.automations[2].last_status == "done"
 }
 
+test "what is made after a restart does not take the id of something saved" {
+    provide { Desktop, std.sys.Host } {
+        let root = temp_dir("/tmp")
+        assert !root.is_empty()
+        let saved = Saved {
+            automations: [
+                Automation { id: "auto-10", name: "a", provider: "codex", prompt: "x" },
+                Automation { id: "auto-2", name: "b", provider: "codex", prompt: "x" },
+                Automation { id: "nightly", name: "c", provider: "codex", prompt: "x" }
+            ],
+            refs: [ReferenceAsset { id: "ref-3", name: "r", data_url: "data:image/png;base64,AA==" }],
+            alerts: [AssistantAlert { id: "alert-4", title: "t", summary: "s" }],
+            projects: [Project {
+                root: root.clone(),
+                provider: "codex",
+                forks: [ConversationFork { id: "fork-5", title: "f", provider: "codex" }],
+                subagents: [SubAgent { id: "sub-6", role: "s" }]
+            }]
+        }
+        std.sys.write_text(std.path.join(root, "workspace.json"), std.json.encode(saved))?
+        let app = open_app(root)
+        assert app.auto_seq == 10
+        assert app.ref_seq == 3
+        assert app.assistant_seq == 4
+        assert app.fork_seq == 5
+        assert app.sub_seq == 6
+        assert app.anim_seq == 0
+        std.sys.Fs.remove_tree(root)?
+    }
+}
+
 test "an app opened during an overnight pass waits for it and takes in its results" {
     provide { Desktop, std.sys.Host } {
         let root = temp_dir("/tmp")

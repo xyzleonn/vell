@@ -875,6 +875,15 @@ priv fn prepare_state(directory: str) -> bool needs { std.sys.Fs } {
     } catch { std.sys.IoError { .. } => false }
 }
 
+/// The highest number among ids such as "auto-3", 0 without one.
+priv fn last_number(prefix: str, ids: Vec<str>) -> u64 {
+    let last: u64 = 0
+    for id in ids {
+        if id.starts_with(prefix) { last = std.num.max(last, parse_u64_str(strip_prefix(id, prefix))) }
+    }
+    last
+}
+
 priv fn open_app(directory: str) -> App needs { Desktop, std.sys.Fs } {
     let file = std.path.join(directory, "workspace.json")
     let content = std.sys.Fs.read_text(file) ?? ""
@@ -907,7 +916,25 @@ priv fn open_app(directory: str) -> App needs { Desktop, std.sys.Fs } {
         }
         connections.push(Connection {})
     }
-    App { saved: move state, connections: move connections, state_file: move file, state_root: directory.clone() }
+    // New ids go on after the saved ones; starting over would replace or shadow what has them.
+    let forks: u64 = 0
+    let subs: u64 = 0
+    for project in state.projects {
+        forks = std.num.max(forks, last_number("fork-", [fork.id.clone() for fork in project.forks]))
+        subs = std.num.max(subs, last_number("sub-", [sub.id.clone() for sub in project.subagents]))
+    }
+    App {
+        auto_seq: last_number("auto-", [item.id.clone() for item in state.automations]),
+        ref_seq: last_number("ref-", [item.id.clone() for item in state.refs]),
+        anim_seq: last_number("anim-", [item.id.clone() for item in state.animations]),
+        assistant_seq: last_number("alert-", [item.id.clone() for item in state.alerts]),
+        fork_seq: forks,
+        sub_seq: subs,
+        saved: move state,
+        connections: move connections,
+        state_file: move file,
+        state_root: directory.clone()
+    }
 }
 
 priv fn persist(app: App) needs { std.sys.Fs, Desktop } {
