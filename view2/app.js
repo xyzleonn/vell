@@ -597,6 +597,13 @@ function drawApproval(next) {
 
 /* Composer */
 function grow() { const box = $("input"); box.style.height = "auto"; box.style.height = box.scrollHeight + "px"; }
+// Reflow drafts when a panel, the sidebar or the preferred font size changes.
+let draftWidth = 0;
+new ResizeObserver(([entry]) => {
+  if (entry.contentRect.width === draftWidth) return;
+  draftWidth = entry.contentRect.width;
+  if (draftWidth) requestAnimationFrame(grow);
+}).observe($("input"));
 function setInput(text) { $("input").value = text; grow(); $("input").focus(); }
 function saveDraft() {
   if (!shown || !model.projects.some(p => idOf(p) === shown)) return;
@@ -992,6 +999,12 @@ function drawState() {
   if (!$("split-chat").hidden) drawSplit();
   if (!$("points").hidden) drawPoints();
   $("empty").hidden = Boolean(item);
+  const skip = document.querySelector(".skip");
+  if (skip.hash !== (item ? "#input" : "#open-folder")) {
+    skip.href = item ? "#input" : "#open-folder";
+    skip.textContent = item ? "Skip to message" : "Skip to open folder";
+  }
+  $("toggle-side").hidden = !item;
   $("chat").hidden = $("head").hidden = $("toggle-panel").hidden = !item;
   $("side").hidden = !item;
   if (!item) { shown = ""; showPanel(null); return; }

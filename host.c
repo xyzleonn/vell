@@ -295,7 +295,13 @@ int32_t bw_init(const char *directory, size_t length) {
     if (!shell_uri || !g_file_test(page, G_FILE_TEST_IS_REGULAR)) return 0;
     window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_window_set_title(GTK_WINDOW(window), rebuilt_ui ? "Vell" : "Bloodline");
-    gtk_window_set_default_size(GTK_WINDOW(window), 1440, 900);
+    // Keep the title bar and bottom controls reachable on smaller displays.
+    GdkDisplay *display = gtk_widget_get_display(window);
+    GdkMonitor *monitor = gdk_display_get_primary_monitor(display);
+    if (!monitor) monitor = gdk_display_get_monitor(display, 0);
+    GdkRectangle area = {0, 0, 1440, 900};
+    if (monitor) gdk_monitor_get_workarea(monitor, &area);
+    gtk_window_set_default_size(GTK_WINDOW(window), MIN(1440, area.width), MIN(900, area.height));
     gtk_widget_set_name(window, "bloodline");
     g_signal_connect(window, "delete-event", G_CALLBACK(closing), NULL);
     // A display without a DPI makes WebKit lay the page out at a negative size.

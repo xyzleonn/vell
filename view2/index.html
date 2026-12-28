@@ -107,11 +107,16 @@
       </section>
       <section id="empty">
         <h1>Open a project</h1>
-        <p>Choose a folder to start a chat.</p>
-        <div class="row"><button type="button" id="open-folder" class="primary">Open folder</button><button type="button" id="open-ssh" class="outline">Open SSH workspace</button><button type="button" id="open-github" class="outline">Import from GitHub</button></div>
+        <p>Choose where your code lives to start a chat.</p>
+        <div class="row">
+          <button type="button" id="open-folder" data-icon="folder" class="primary">Open folder<kbd id="folder-key">Ctrl O</kbd></button>
+          <button type="button" id="open-ssh" data-icon="terminal" class="outline">Open SSH workspace</button>
+          <button type="button" id="open-github" data-icon="branch" class="outline">Import from GitHub</button>
+        </div>
       </section>
       <div id="diff-split" class="split" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize panel" aria-valuemin="25" aria-valuemax="75" aria-valuenow="45" hidden></div>
       <aside id="rpanel" aria-label="Side panel" hidden>
+        <div id="panel-bar">
         <div id="ptabs" role="tablist" aria-label="Side panel">
           <button type="button" role="tab" data-panel="diff">Changes</button>
           <button type="button" role="tab" data-panel="term">Terminal</button>
@@ -124,7 +129,8 @@
           <button type="button" role="tab" data-panel="timeline">Timeline</button>
           <button type="button" role="tab" data-panel="review">Review &amp; QA</button>
           <button type="button" role="tab" data-panel="points">Checkpoints</button>
-          <span class="gap"></span>
+        </div>
+          <button type="button" id="panel-list" class="only" data-icon="down" aria-label="All panels" aria-haspopup="listbox" aria-expanded="false" title="All panels"></button>
           <button type="button" id="panel-close" class="only" data-icon="close" aria-label="Close panel" title="Close panel"></button>
         </div>
       <section id="diff" aria-label="Changes" hidden>

@@ -29,6 +29,8 @@ Try asking the agent to explain how a feature works before making changes. When 
 
 Search works with the sidebar closed. Scroll or use ↑ and ↓ to browse, press Enter to select, or Esc to return to the conversation.
 
+In the side panel, use the down arrow beside Close to see all tools. With a tab focused, use ← and → to switch tools, Home for Changes or End for Checkpoints. Drag the divider or focus it and use ← and → to resize. In narrow windows the panel covers the chat until you close it.
+
 ### Working across chats
 
 - **Branch a conversation** from a message to try another approach. Choose a separate Git worktree when you need isolated file changes.
@@ -148,7 +150,7 @@ blood pkg fetch
 blood check
 blood lint
 node tests/test_remote_js.js
-python3 -m unittest tests.context_import_test
+python3 -m unittest tests.context_import_test tests.update_test tests.launcher_test
 python3 -I tests/test_web.py
 ```
 

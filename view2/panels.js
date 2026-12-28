@@ -62,7 +62,44 @@ function showDiff(open = !diffOpen()) {
 
 /* The side panel: one place with tabs for everything that stays closed until asked for. */
 let panel = "diff";
-const panels = ["diff", "term", "browser", "ctx", "notes", "board", "split-chat", "inbox", "timeline", "points", "review"];
+const panelTabs = [...$("ptabs").querySelectorAll("[data-panel]")];
+const panels = panelTabs.map(button => button.dataset.panel);
+for (const button of panelTabs) {
+  const id = button.dataset.panel;
+  button.id = "panel-tab-" + id;
+  button.setAttribute("aria-controls", id);
+  $(id).setAttribute("role", "tabpanel");
+  $(id).setAttribute("aria-labelledby", button.id);
+  $(id).tabIndex = 0;
+  button.onclick = () => showPanel(id);
+}
+$("panel-list").onclick = () => menu($("panel-list"), panelTabs.map(button => ({
+  label: button.textContent, on: button.dataset.panel === panel, run: () => showPanel(button.dataset.panel)
+})), { role: "listbox", end: true, name: "All panels" });
+// Keep whole tabs in view. Reserve space for the current tool, then fill
+// from the left so the common tools keep their positions as space allows.
+function revealPanel() {
+  const tabs = $("ptabs"), active = panelTabs[panels.indexOf(panel)];
+  if (!tabs.clientWidth) return;
+  const widths = panelTabs.map(button => button.getBoundingClientRect().width);
+  let space = tabs.clientWidth - widths[panels.indexOf(panel)];
+  panelTabs.forEach((button, index) => {
+    const fits = button === active || widths[index] <= space;
+    if (fits && button !== active) space -= widths[index];
+    button.classList.toggle("overflow-tab", !fits);
+  });
+}
+const panelSize = new ResizeObserver(() => requestAnimationFrame(revealPanel));
+panelSize.observe($("ptabs"));
+for (const button of panelTabs) panelSize.observe(button);
+const overlayPanel = matchMedia("(max-width: 980px)");
+function syncPanelFocus() {
+  const covered = overlayPanel.matches && !$("rpanel").hidden;
+  const moveFocus = covered && $("chat").contains(document.activeElement);
+  $("chat").inert = covered;
+  if (moveFocus) panelTabs[panels.indexOf(panel)].focus();
+}
+overlayPanel.addEventListener("change", syncPanelFocus);
 function showPanel(tab) {
   if (tab && !chat()) return;
   const before = $("rpanel").hidden ? "" : panel;
@@ -72,11 +109,12 @@ function showPanel(tab) {
   $("toggle-panel").setAttribute("aria-expanded", String(Boolean(tab)));
   $("open-notes").setAttribute("aria-expanded", String(tab === "notes"));
   if (tab) panel = tab;
-  for (const button of $("ptabs").querySelectorAll("[data-panel]")) { button.setAttribute("aria-selected", String(button.dataset.panel === tab)); button.tabIndex = button.dataset.panel === panel ? 0 : -1; }
+  for (const button of panelTabs) { button.setAttribute("aria-selected", String(button.dataset.panel === tab)); button.tabIndex = button.dataset.panel === panel ? 0 : -1; }
+  if (tab) revealPanel();
+  syncPanelFocus();
   if (before === "browser" && tab !== "browser") syncFrame();
   if (!tab) { if (before && chat()) $("input").focus(); return; }
   if (tab !== before) openPanel(tab);
-  if (tab) $("ptabs").querySelector('[data-panel="' + tab + '"]').scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 function openPanel(tab) {
   if (tab === "diff") { diffKey = ""; drawDiff(chat(), false); act("gitDiff", { scope: $("scope").value }); }
@@ -88,7 +126,7 @@ function openPanel(tab) {
   if (tab === "review") openReview();
   if (tab === "points") drawPoints();
   if (tab === "board") drawBoard();
-  if (tab === "ctx") drawContext();
+  if (tab === "ctx") { contextKey = ""; $("context-preview")?.remove(); drawContext(); }
   if (tab === "notes") { switchNotes(); $("notes-text").focus(); }
 }
 function switchPanel() {
@@ -99,14 +137,15 @@ function switchPanel() {
   agentPage = false;
   if (!$("rpanel").hidden && panel !== "diff") openPanel(panel);
 }
-for (const button of $("ptabs").querySelectorAll("[data-panel]")) button.onclick = () => showPanel(button.dataset.panel);
 $("ptabs").onkeydown = event => {
-  const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
-  if (!step || !event.target.dataset.panel) return;
+  const index = panelTabs.indexOf(event.target);
+  if (index < 0) return;
+  const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: panels.length - 1 }[event.key];
+  if (next === undefined) return;
   event.preventDefault();
-  const next = panels[(panels.indexOf(event.target.dataset.panel) + step + panels.length) % panels.length];
-  showPanel(next);
-  $("ptabs").querySelector(`[data-panel="${next}"]`).focus();
+  const button = panelTabs[(next + panels.length) % panels.length];
+  showPanel(button.dataset.panel);
+  button.focus({ preventScroll: true });
 };
 $("toggle-panel").onclick = () => showPanel($("rpanel").hidden ? panel : null);
 $("panel-close").onclick = () => showPanel(null);
@@ -212,18 +251,26 @@ $("serve").onsubmit = event => {
 };
 
 /* Context */
+let contextKey = "";
 function drawContext() {
   const item = chat();
   if (!item) return;
   const meter = meters.get(idOf(item)), attached = files.get(idOf(item)) || [];
+  const key = JSON.stringify([idOf(item), meter, homeOf(item).memory, attached.map(file => file.name)]);
+  if (key === contextKey) return;
+  contextKey = key;
+  const preview = $("context-preview");
+  const keepPreview = preview?.dataset.chat === idOf(item);
+  const output = keepPreview ? preview : el("pre", { id: "context-preview", tabIndex: 0 });
+  output.dataset.chat = idOf(item);
   const link = (label, run) => el("button", { type: "button", className: "outline", textContent: label, onclick: run });
   $("ctx").replaceChildren(
     ...(meter ? [el("h3", { textContent: `${meter.pct}% full` }), el("div", { className: "track " + meter.level }, el("i", { style: `width:${Math.max(meter.pct, 1)}%` })), el("p", { textContent: `${meter.text}, ${meter.free}` }),
       el("dl", {}, ...meter.rows.map(row => el("div", {}, el("dt", { textContent: row.label }), el("dd", { textContent: row.value }))))] : []),
     el("h3", { textContent: "Context inspector" }),
-    el("p", { textContent: "Preview the next new turn’s instructions and draft. Provider history and image data are excluded." }),
+    el("p", { textContent: "Preview the next prompt without provider history or image data." }),
     link("Preview context", () => act("inspectContext", { data: promptWithFiles($("input").value.trim(), attached.filter(f => !f.image)) })),
-    el("pre", { id: "context-preview", tabIndex: 0 }),
+    output,
     el("h3", { textContent: "Project memory" }),
     el("p", { textContent: homeOf(item).memory || "No shared instructions yet." }),
     link("Edit memory", () => openMemory(homeOf(item))),
@@ -249,10 +296,11 @@ function setSplit(percent) {
   $("diff-split").setAttribute("aria-valuenow", value);
 }
 $("diff-split").onpointerdown = event => {
+  if (!event.isPrimary || event.button !== 0) return;
   const box = $("body").getBoundingClientRect();
   event.target.setPointerCapture(event.pointerId);
   event.target.onpointermove = move => setSplit((box.right - move.clientX) / box.width * 100);
-  event.target.onpointerup = () => { event.target.onpointermove = null; };
+  event.target.onlostpointercapture = () => { event.target.onpointermove = null; };
 };
 $("diff-split").onkeydown = event => {
   const step = { ArrowLeft: 3, ArrowRight: -3 }[event.key];
@@ -420,7 +468,11 @@ function outside(node, event) {
 }
 
 function shortcutHint(hint) {
-  return document.documentElement.classList.contains("mac-window") && hint === "Ctrl N" ? "⌘ N" : hint;
+  return document.documentElement.classList.contains("mac-window") ? hint.replace(/^Ctrl /, "⌘ ") : hint;
+}
+$("folder-key").textContent = shortcutHint("Ctrl O");
+if (document.documentElement.classList.contains("mac-window")) {
+  for (const node of document.querySelectorAll('[title*="Ctrl+"]')) node.title = node.title.replaceAll("Ctrl+", "⌘");
 }
 $("new-chat").title = "New chat (" + shortcutHint("Ctrl N") + ")";
 
@@ -535,7 +587,9 @@ dropdown($("scope"));
 
 /* Shortcuts */
 document.addEventListener("keydown", event => {
+  if (event.isComposing || event.defaultPrevented) return;
   const mod = event.ctrlKey || event.metaKey;
+  if (document.querySelector("dialog[open]") && !(mod && event.key.toLowerCase() === "p")) return;
   if (mod && event.code === "Backquote") { event.preventDefault(); showTerminal(); return; }
   if ($("term").contains(document.activeElement)) return;
   if (event.key === "Escape" && voice === "recording") { send("voiceCancel"); return; }
@@ -651,7 +705,7 @@ window.receive = message => {
     case "limit": if (here) drawLimit(data()); break;
     case "docs": drawDoc(data()); break;
     case "recap": drawRecap(data()); break;
-    case "tasks": if (here) drawTasks(data()); break;
+    case "tasks": if (here) openTaskList(data()); break;
     case "voiceState": drawVoice(message.data); break;
     case "voiceText": addDictation(message.data); break;
     case "issues": if (here) { if (!$("board").hidden && !$("issues").open) boardIssues(data()); else drawIssues(data()); } break;
@@ -672,9 +726,9 @@ window.receive = message => {
     case "thinking": stream(message.key, "thinking", message.data); break;
     case "approval": if (!message.key || here) drawApproval(data()); break;
     // The changes panel shows a refresh by itself.
-    case "notice": if (message.data && message.data !== "Refreshed Git diff.") notice(message.data); break;
+    case "notice": if (message.data && message.data !== "Open a folder to start." && message.data !== "Refreshed Git diff.") notice(message.data); break;
     case "models": { const next = data(); catalogs.set(next.provider, next); if (chat()?.provider === next.provider) drawPicker(chat()); break; }
-    case "commands": if (here) { commands = data(); if ($("skills").open) drawSkills(); } break;
+    case "commands": if (here) { commands = data(); if ($("found-window").open) drawFound(searchChats); if ($("skills").open) drawSkills(); } break;
     case "mentionResults": if (here && wordAt()) { picked = 0; showSuggest(data().map(file => ({ label: file, file }))); } break;
     case "gitBadge": gits.set(message.key, data()); if (here && chat()) drawUnder(chat()); break;
     case "sessions": sessions = data().sessions || []; if ($("palette").open) search(); break;

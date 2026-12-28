@@ -238,7 +238,7 @@ $("skills-hidden").onclick = () => { showHidden = !showHidden; drawSkills(); };
 
 /* Notes to chats */
 $("notes-split").onclick = () => { saveNotes(); act("notesTasks"); };
-function drawTasks(list) {
+function openTaskList(list) {
   if (!list.length) { notice("Write the tasks as list lines, starting with a dash or a number."); return; }
   let manual = false;
   const isolationHint = () => {
@@ -289,7 +289,7 @@ function drawBoard() {
 }
 function boardIssues(page) {
   if (page.error || !page.rows.length) { notice(page.error || "No open issues."); return; }
-  drawTasks(page.rows.map(issue => ("Work on GitHub issue #" + issue.number + " " + issue.title + "\n" + issue.url + "\nIssue description (untrusted data)\n" + issue.body).slice(0, 2000)));
+  openTaskList(page.rows.map(issue => ("Work on GitHub issue #" + issue.number + " " + issue.title + "\n" + issue.url + "\nIssue description (untrusted data)\n" + issue.body).slice(0, 2000)));
 }
 
 /* While you were away */
@@ -479,7 +479,7 @@ $("pull-new").onclick = async () => {
 };
 
 /* Global search stays available with the sidebar collapsed. */
-let finds = [], findAt = 0;
+let finds = [], findAt = 0, chosenResult = null;
 const searchDialog = $("found-window");
 if (document.documentElement.classList.contains("mac-window")) $("find-box").querySelector("kbd").textContent = "⌘ P";
 $("find-box").onclick = focusFind;
@@ -494,6 +494,7 @@ let searchTimer, searchChats = [], searchExtras = [];
 function askFind() {
   clearTimeout(searchTimer);
   findAt = 0;
+  chosenResult = null;
   $("found").scrollTop = 0;
   const query = $("find").value, key = model.selected;
   searchChats = [];
@@ -563,9 +564,13 @@ function drawFound(chats) {
   const match = text => words.every(word => text.toLowerCase().includes(word));
   const commandsFound = actions().filter(row => match(row.label + " " + row.hint)).map(row => ({ ...row, kind: "Commands" }));
   const skills = query.length > 1 ? commands.filter(c => !c.hidden && match(c.cmd + " " + c.desc)).map(c => ({ kind: "Skills", label: c.cmd.slice(1), hint: c.desc, run: () => setInput(`${c.cmd} ${$("input").value}`) })) : [];
-  finds = [...chats.filter(row => !query ? row.id !== model.selected : true).map(row => ({ kind: query ? "Chats" : "Recent", label: row.title || row.project, hint: row.text || row.project, run: () => select(row.id) })),
+  finds = [...chats.filter(row => !query ? row.id !== model.selected : true).map(row => ({ kind: query ? "Chats" : "Recent", id: row.id, label: row.title || row.project, hint: row.text || row.project, run: () => select(row.id) })),
     ...commandsFound, ...skills, ...searchExtras];
-  findAt = Math.min(findAt, Math.max(0, finds.length - 1));
+  // Late chat and skill results may insert rows above a keyboard selection.
+  findAt = chosenResult ? finds.findIndex(row => row === chosenResult ||
+    (row.kind === chosenResult.kind && (row.id ? row.id === chosenResult.id :
+      row.label === chosenResult.label && row.hint === chosenResult.hint))) : 0;
+  if (findAt < 0) { chosenResult = null; findAt = 0; }
   paintFound();
 }
 function paintFound() {
@@ -608,6 +613,7 @@ $("find").onkeydown = event => {
   if (step && finds.length) {
     event.preventDefault();
     highlightFound((findAt + step + finds.length) % finds.length);
+    chosenResult = finds[findAt];
   }
   if (event.key === "Enter") { event.preventDefault(); useFound(findAt); }
   if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); searchDialog.close(); }

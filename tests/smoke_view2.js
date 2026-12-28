@@ -25,6 +25,10 @@ const approve = async (text, button) => {
 async function smoke() {
   check(innerHeight > 300 && innerWidth > 300, `The display has no usable size: ${innerWidth}x${innerHeight}`);
   await wait(() => model.projects.length, "Projects did not open");
+  check(!$("notice").textContent.includes("Write the tasks"), "Opening a project triggered a task import");
+  drawTasks({ ...chat(), tasks: [{ text: "Verify launch", status: "in_progress" }] });
+  check(!$("tasks").hidden && $("tasks").textContent.includes("Verify launch") && !$("tasklist").open, "Missing chat task progress");
+  drawTasks(chat());
   for (const icon of document.querySelectorAll("svg.line")) {
     check(Object.hasOwn(lines, icon.dataset.symbol) && icon.childElementCount, "Unknown icon " + icon.dataset.symbol);
     check(getComputedStyle(icon).fill === "none", "Unexpected solid icon " + icon.dataset.symbol);
@@ -530,6 +534,16 @@ async function smoke() {
   await wait(() => model.prefs.sidebar_collapsed && !$("side").offsetWidth, "The sidebar did not fold away");
   press(document.body, "b", { ctrlKey: true });
   await wait(() => !model.prefs.sidebar_collapsed && $("side").offsetWidth, "The sidebar did not come back");
+  findFor("open");
+  press($("find"), "ArrowDown");
+  const selectedCommand = finds[findAt].label;
+  const panelHidden = $("rpanel").hidden;
+  press($("find"), "b", { ctrlKey: true, shiftKey: true });
+  check($("rpanel").hidden === panelHidden, "Panel shortcut escaped the search dialog");
+  drawFound([{ id: "late", title: "Open chat" }]);
+  check(finds[findAt].label === selectedCommand && $("find").getAttribute("aria-activedescendant") === "f-" + findAt,
+    "Late chats moved the keyboard selection");
+  press($("find"), "Escape");
   findFor("Keep drafts");
   await wait(() => [...$("found").querySelectorAll("h4")].some(n => n.textContent === "Chats") && $("found-window").open && !$("chats").hidden, "Search did not open its window: " + $("found").textContent);
   press($("find"), "Escape");
@@ -557,6 +571,21 @@ async function smoke() {
   // The side panel and its tabs
   $("toggle-panel").click();
   check(!$("rpanel").hidden, "The side panel did not open");
+  const activeTab = () => $("ptabs").querySelector('[aria-selected="true"]');
+  press(activeTab(), "End");
+  check(!$("points").hidden && activeTab().getAttribute("aria-controls") === "points", "End missed the final panel");
+  press(activeTab(), "ArrowLeft");
+  check(!$("review").hidden, "Panel navigation is out of visual order");
+  press(activeTab(), "Home");
+  check(!$("diff").hidden, "Home missed Changes");
+  $("panel-list").click();
+  check(openMenu?.querySelectorAll('[role="option"]').length === panelTabs.length, "Panel picker is incomplete");
+  openMenu.querySelectorAll(".item")[3].click();
+  check(!$("ctx").hidden, "Panel picker failed");
+  window.receive({ kind: "contextPreview", key: model.selected, data: "Fixture preview" });
+  drawContext();
+  check($("context-preview").textContent === "Fixture preview", "Context refresh cleared the preview");
+  check($("panel-close").getBoundingClientRect().right <= innerWidth, "Close button clipped");
   for (const tab of ["ctx", "browser", "diff"]) {
     $("ptabs").querySelector(`[data-panel=${tab}]`).click();
     check(!$(tab).hidden && [...$("rpanel").children].filter(n => n.matches("section") && !n.hidden).length === 1, `The ${tab} tab did not open alone`);
@@ -764,7 +793,7 @@ async function smoke() {
   await wait(() => $("timeline").querySelector(".branch-tree button:not([aria-current])"), "Branch source missing");
   $("timeline").querySelector(".branch-tree button:not([aria-current])").click();
   await wait(() => shown === a, "Could not return from branch");
-  drawTasks(["isolated alpha", "isolated beta"]);
+  openTaskList(["isolated alpha", "isolated beta"]);
   for (const tick of $("task-rows").querySelectorAll("input")) tick.click();
   check($("task-isolate").checked, "Parallel tasks should default to worktrees");
   $("task-go").click();

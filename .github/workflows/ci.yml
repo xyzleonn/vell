@@ -42,7 +42,7 @@ jobs:
         run: blood test
 
       - name: Python tests
-        run: python3 -m unittest tests.context_import_test tests.update_test
+        run: python3 -m unittest tests.context_import_test tests.update_test tests.launcher_test
 
       - name: JS syntax and remote tests
         run: |
