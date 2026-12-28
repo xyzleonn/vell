@@ -11,3 +11,5 @@ export BLOOD_CC="$PWD/gtk-cc"
 export XDG_CACHE_HOME="${XDG_CACHE_HOME:-${TMPDIR:-/tmp}/blood-workspace-$(id -u)}"
 blood pkg fetch
 blood build workbench.main --release -o build/blood-workspace
+# The commit and checkout this was built from, for the updater in Settings.
+if commit=$(git rev-parse HEAD 2>/dev/null); then printf '%s\n%s\n' "$commit" "$PWD" > build/source.txt; fi

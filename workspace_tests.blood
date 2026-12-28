@@ -1547,6 +1547,8 @@ test "the updater reads the build stamp and says what a check found" {
     for bad in ["", commit, "abc\n/Users/me/vell", "$commit\nrelative/path"] {
         assert update_source(bad).is_none()
     }
+    assert app_folder("/Users/me/Applications/Vell.app/Contents/Resources") == "/Users/me/Applications"
+    assert app_folder("/vell").is_empty()
     assert update_checked("", "0").state == "current"
     assert update_checked("fix: one thing\n", "0").text == "1 new change. Latest: fix: one thing"
     assert update_checked("b\na\n", "0").text == "2 new changes. Latest: b"

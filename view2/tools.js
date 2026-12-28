@@ -316,7 +316,7 @@ function showTab(next) {
   for (const page of $("settings").querySelectorAll("[data-page]")) page.hidden = page.dataset.page !== next;
   if (next === "providers") checkAgents();
   if (next === "github") checkGithub();
-  if (next === "general") send("updateState");
+  if (next === "general" && !sshHost) send("updateState"); // The other computer updates its own helper.
   const doc = Boolean(hints[next]);
   $("tab-doc").hidden = !doc;
   $("designs").hidden = next !== "design";

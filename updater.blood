@@ -1,6 +1,7 @@
 namespace workbench
 
-// Updating a Mac app built from source: fetch the checkout it came from, then run macos/update.sh.
+// Updating a Vell built from source. A Mac app rebuilds itself from the checkout it came from (macos/update.sh);
+// on Linux Vell runs from the checkout, which update.sh switches to the new version.
 
 @derive(std.Json)
 priv struct UpdateStatus {
@@ -9,10 +10,12 @@ priv struct UpdateStatus {
     text: str = ""
 }
 
-/// What macos/build.sh writes into the app: the commit, then the checkout's folder.
+/// What the build writes down: the commit, then the checkout's folder.
 priv struct UpdateSource {
     commit: str
     repo: str
+    /// The folder a Mac app is in. Empty when Vell runs from its checkout.
+    installed_in: str = ""
 }
 
 priv fn update_source(stamp: str) -> Option<UpdateSource> {
@@ -48,11 +51,27 @@ priv fn update_checked(output: str, status: str) -> UpdateStatus {
     UpdateStatus { state: "available", text: "$amount. Latest: $first" }
 }
 
+/// The stamp of an app lives in Vell.app/Contents/Resources, so three folders up holds the app.
+priv fn app_folder(resources: str) -> str {
+    let folder: str = resources.clone()
+    for _ in 0..3 {
+        let .Some(cut) = try { .Some(folder.rfind("/")?) } catch { std.NotFound { .. } => .None } else { return "" }
+        folder = folder[0..cut].clone()
+    }
+    move folder
+}
+
 priv fn read_update_source() -> Option<UpdateSource> needs { std.sys.Env, std.sys.Fs } {
     let home = std.sys.Env.var("BLOODLINE_HOME").unwrap_or("")
     if home.is_empty() { return .None }
-    let stamp = std.sys.Fs.read_text(std.path.join(home, "source.txt")) ?? ""
-    update_source(stamp)
+    if update_source(std.sys.Fs.read_text(std.path.join(home, "source.txt")) ?? "") is .Some(app) {
+        app.installed_in = app_folder(home)
+        return if app.installed_in.is_empty() { .None } else { .Some(move app) }
+    }
+    let source = update_source(std.sys.Fs.read_text(std.path.join(home, "build/source.txt")) ?? "") ?? return .None
+    // The checkout may have moved since the build.
+    source.repo = home.clone()
+    .Some(move source)
 }
 
 priv fn emit_update(state: str, text: str) needs { Desktop } {
@@ -94,15 +113,9 @@ priv fn install_update(mut app: App) needs { Desktop, std.sys.Env, std.sys.Fs } 
         return
     }
     let .Some(source) = read_update_source() else { return }
-    // The stamp lives in Vell.app/Contents/Resources, so three folders up holds the app.
-    let folder: str = std.sys.Env.var("BLOODLINE_HOME").unwrap_or("").clone()
-    for _ in 0..3 {
-        let .Some(cut) = try { .Some(folder.rfind("/")?) } catch { std.NotFound { .. } => .None } else { return }
-        folder = folder[0..cut].clone()
-    }
     app.update_log = ""
-    let script = std.path.join(source.repo, "macos/update.sh")
-    if spawn("update:install", source.repo, "log", ["env", "GIT_TERMINAL_PROMPT=0", "DESTDIR=$folder", "timeout", "900s", "sh", move script]) {
+    let script = std.path.join(source.repo, if source.installed_in.is_empty() { "update.sh" } else { "macos/update.sh" })
+    if spawn("update:install", source.repo, "log", ["env", "GIT_TERMINAL_PROMPT=0", "DESTDIR=${source.installed_in}", "timeout", "900s", "sh", move script]) {
         app.update_step = "install"
         Desktop.end_input(std.bytes.of_str("update:install"))
         show_update(app)
@@ -130,6 +143,6 @@ priv fn update_event(mut app: App, step: str, op: str, data: str) needs { Deskto
     } else {
         let (_, said) = clone_output(output)
         let why = if said.is_empty() { "The script stopped with status $data." } else { move said }
-        emit_update("failed", "The update failed; the installed app is unchanged. $why")
+        emit_update("failed", "The update failed; the installed version is unchanged. $why")
     }
 }
