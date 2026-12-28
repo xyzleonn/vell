@@ -48,11 +48,15 @@ static void update_header(void) {
 }
 
 @implementation BloodDesktop
-- (void)newChat:(id)sender {
+- (void)activateControl:(NSString *)control {
     if (shell.loading || window.attachedSheet) return;
-    [shell evaluateJavaScript:@"if (!document.querySelector('dialog[open]')) document.getElementById('new-chat')?.click()"
-            completionHandler:nil];
+    NSString *script = [NSString stringWithFormat:
+        @"if (!document.querySelector('dialog[open]')) document.getElementById('%@')?.click()", control];
+    [shell evaluateJavaScript:script completionHandler:nil];
 }
+- (void)newChat:(id)sender { [self activateControl:@"new-chat"]; }
+- (void)openFolder:(id)sender { [self activateControl:@"open-folder"]; }
+- (void)openSettings:(id)sender { [self activateControl:@"open-settings"]; }
 - (void)windowDidEnterFullScreen:(NSNotification *)note { update_header(); }
 - (void)windowDidExitFullScreen:(NSNotification *)note { update_header(); }
 - (BOOL)windowShouldClose:(NSWindow *)sender { close_workspace(); return NO; }
@@ -138,8 +142,12 @@ int32_t bw_init(const char *directory, size_t length) {
         menu(name, @[@[[@"Hide " stringByAppendingString:name],@"hide:",@"h"],
                      @[[@"Quit " stringByAppendingString:name],@"terminate:",@"q"]]);
         if (view2) {
-            menu(@"File", @[@[@"New Chat",@"newChat:",@"n"]]);
-            [NSApp.mainMenu itemWithTitle:@"File"].submenu.itemArray.firstObject.target = desktop;
+            NSMenu *appMenu = NSApp.mainMenu.itemArray.firstObject.submenu;
+            [appMenu insertItemWithTitle:@"Settings…" action:@selector(openSettings:) keyEquivalent:@"," atIndex:0].target = desktop;
+            [appMenu insertItem:[NSMenuItem separatorItem] atIndex:1];
+            menu(@"File", @[@[@"New Chat",@"newChat:",@"n"], @[@"Open Folder…",@"openFolder:",@"o"]]);
+            for (NSMenuItem *item in [NSApp.mainMenu itemWithTitle:@"File"].submenu.itemArray)
+                item.target = desktop;
         }
         menu(@"Edit", @[@[@"Undo",@"undo:",@"z"], @[@"Redo",@"redo:",@"Z"], @[@"Cut",@"cut:",@"x"],
             @[@"Copy",@"copy:",@"c"], @[@"Paste",@"paste:",@"v"], @[@"Select All",@"selectAll:",@"a"]]);

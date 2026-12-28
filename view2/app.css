@@ -757,7 +757,7 @@ body.no-side #main, #side[hidden] + #main { border-left: 0; }
 }
 @media (max-width: 720px) {
 
-  #side { width: min(13rem, 40vw); }
+  #side { width: min(13rem, 45vw); }
   :root { --chat-inset: var(--s8); }
 }
 @media (max-height: 42rem) {
@@ -909,7 +909,7 @@ button:active:not(:disabled) { scale: .96; }
 #address input, #serve input { flex: 1; }
 #serve-log { flex: none; max-height: 5rem; overflow: auto; margin: var(--s3) var(--s4) 0; font-size: .75rem; color: var(--faint); white-space: pre-wrap; } #serve-log:empty { display: none; }
 #under .select.hot { color: var(--red); }
-#frame { flex: 1; min-height: 8rem; margin-top: var(--s4); border-top: 1px solid var(--line); display: grid; place-content: center; }
+#frame { flex: 1; min-height: 0; overflow: auto; margin-top: var(--s4); border-top: 1px solid var(--line); display: grid; place-content: center; }
 #ctx { flex: 1; min-height: 0; overflow: auto; padding: var(--panel-padding); font-size: .875rem; }
 #ctx h3 { font-size: .9375rem; font-weight: 600; margin: var(--s8) 0 var(--s4); }
 #ctx h3:first-child { margin-top: 0; }
@@ -1106,3 +1106,26 @@ svg.logo { fill: currentColor; stroke: none; fill-rule: evenodd; }
 #file-path, #ssh-message, #file-result { overflow-wrap: anywhere; }
 #file-result { margin-right: auto; font-size: .875rem; }
 #brand { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* Compact desktop windows, including AppKit's 520 × 360 minimum. */
+@media (max-height: 30rem) {
+  .fresh #dock { padding-bottom: var(--s4); }
+  .fresh #hello { margin-bottom: var(--s4); font-size: 1.125rem; }
+  #input { max-height: 25vh; }
+  #chat { overflow-y: auto; }
+  #chat.fresh { justify-content: safe center; }
+  #empty { padding: var(--s6); align-content: safe center; }
+  #empty p { margin-bottom: var(--s3); }
+  #empty button { height: 2.25rem; }
+  #panel-bar [role="tab"] { height: 2rem; }
+  .web-tools button { height: 1.75rem; padding-inline: var(--s3); }
+}
+@media (max-width: 40rem) {
+  #settings[open] { grid-template-columns: min(36%, 10rem) minmax(0, 1fr); }
+  #settings nav button { height: auto; min-height: 2rem; padding-inline: var(--s2); overflow-wrap: anywhere; }
+  #settings nav button svg { display: none; }
+  #settings-body .setting > * { max-width: 100%; }
+  #settings-body header { padding-top: var(--s4); }
+  #settings-body h3 { overflow-wrap: anywhere; }
+  #brand { display: none; }
+}

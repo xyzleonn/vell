@@ -25,6 +25,9 @@ Try asking the agent to explain how a feature works before making changes. When 
 | Search chats, commands and skills | ⌘P | Ctrl+P |
 | Toggle the sidebar | ⌘B | Ctrl+B |
 | Toggle the side panel | ⌘⇧B | Ctrl+Shift+B |
+| Change agent or model | ⌃M | Ctrl+M |
+| Toggle terminal | ⌃` | Ctrl+` |
+| Settings | ⌘, | Ctrl+, |
 | Review changes | ⌘D | Ctrl+D |
 
 Search works with the sidebar closed. Scroll or use ↑ and ↓ to browse, press Enter to select, or Esc to return to the conversation.

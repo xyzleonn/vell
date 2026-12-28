@@ -102,6 +102,7 @@ function syncPanelFocus() {
 overlayPanel.addEventListener("change", syncPanelFocus);
 function showPanel(tab) {
   if (tab && !chat()) return;
+  if (tab && narrowWorkspace.matches) setNarrowSidebar(false);
   const before = $("rpanel").hidden ? "" : panel;
   if (before === "notes" && tab !== "notes") saveNotes();
   $("rpanel").hidden = $("diff-split").hidden = !tab;
@@ -468,11 +469,15 @@ function outside(node, event) {
 }
 
 function shortcutHint(hint) {
-  return document.documentElement.classList.contains("mac-window") ? hint.replace(/^Ctrl /, "⌘ ") : hint;
+  if (!document.documentElement.classList.contains("mac-window")) return hint;
+  // Command-M and Command-backtick belong to the macOS window manager.
+  if (hint === "Ctrl M" || hint === "Ctrl `") return hint.replace("Ctrl ", "⌃ ");
+  return hint.replace(/^Ctrl Shift /, "⇧⌘ ").replace(/^Ctrl /, "⌘ ").replaceAll("Alt ", "⌥ ");
 }
 $("folder-key").textContent = shortcutHint("Ctrl O");
 if (document.documentElement.classList.contains("mac-window")) {
-  for (const node of document.querySelectorAll('[title*="Ctrl+"]')) node.title = node.title.replaceAll("Ctrl+", "⌘");
+  $("s-send_ctrl").closest("label").querySelector("b").textContent = "Send with ⌘ Return";
+  for (const node of document.querySelectorAll('[title*="Ctrl+"]')) node.title = node.title.replace(/Ctrl\+(Shift\+)?(.)/g, match => shortcutHint(match.replaceAll("+", " ")));
 }
 $("new-chat").title = "New chat (" + shortcutHint("Ctrl N") + ")";
 
@@ -590,6 +595,7 @@ document.addEventListener("keydown", event => {
   if (event.isComposing || event.defaultPrevented) return;
   const mod = event.ctrlKey || event.metaKey;
   if (document.querySelector("dialog[open]") && !(mod && event.key.toLowerCase() === "p")) return;
+  if (event.metaKey && document.documentElement.classList.contains("mac-window") && (event.code === "Backquote" || event.key.toLowerCase() === "m")) return;
   if (mod && event.code === "Backquote") { event.preventDefault(); showTerminal(); return; }
   if ($("term").contains(document.activeElement)) return;
   if (event.key === "Escape" && voice === "recording") { send("voiceCancel"); return; }

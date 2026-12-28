@@ -443,7 +443,10 @@ dropdown($("look-design"));
 /* Sidebar, settings entrances */
 $("toggle-side").append(svg("left"));
 $("toggle-panel").append(svg("right"));
-function toggleSide() { send("uiPrefs", { sidebar_collapsed: !model.prefs.sidebar_collapsed }); }
+function toggleSide() {
+  if (narrowWorkspace.matches) setNarrowSidebar(!narrowSidebar);
+  else send("uiPrefs", { sidebar_collapsed: !model.prefs.sidebar_collapsed });
+}
 $("toggle-side").onclick = toggleSide;
 $("settings-skills").onclick = () => { $("settings").close(); if (chat()) openSkills(); };
 $("settings-words").onclick = () => { $("settings").close(); openWords(); };

@@ -827,6 +827,27 @@ $("open-ssh").onclick = () => send("sshPicker");
 $("open-folder").onclick = () => send("chooseProject");
 
 /* Agent, model and access */
+function positionPicker() {
+  const picker = $("picker");
+  if (picker.hidden) return;
+  const box = $("composer").getBoundingClientRect();
+  const top = $("bar").getBoundingClientRect().bottom + 8;
+  const above = box.top - top - 8, below = innerHeight - box.bottom - 16;
+  const compact = Math.max(above, below) < 144;
+  picker.style.maxHeight = "";
+  picker.style.top = "";
+  picker.style.bottom = "";
+  picker.classList.toggle("down", !compact && (below >= picker.scrollHeight || below > above));
+  if (compact) {
+    // At large text sizes neither side can fit even two rows. Use the chat area.
+    picker.style.top = (top - box.top - $("composer").clientTop) + "px";
+    picker.style.bottom = "auto";
+    picker.style.maxHeight = Math.max(0, innerHeight - top - 8) + "px";
+  } else {
+    picker.style.maxHeight = (picker.classList.contains("down") ? below : above) + "px";
+  }
+}
+window.addEventListener("resize", positionPicker);
 function togglePicker(open = $("picker").hidden) {
   $("picker").hidden = !open;
   $("picker-toggle").setAttribute("aria-expanded", String(open));
@@ -835,13 +856,7 @@ function togglePicker(open = $("picker").hidden) {
   toggleEffort(false);
   openMeter(false);
   drawPicker(chat());
-  $("picker").style.maxHeight = "";
-  const box = $("composer").getBoundingClientRect(), above = box.top - 16, below = innerHeight - box.bottom - 16, tall = $("picker").offsetHeight;
-  // An empty chat has its box in the middle; elsewhere there is only room above.
-  const down = below >= tall || below > above;
-  $("picker").classList.toggle("down", down);
-  // A short window scrolls the panel instead of cutting it off.
-  $("picker").style.maxHeight = (down ? below : above) + "px";
+  positionPicker();
   $("picker").querySelector('[aria-checked="true"]:not(:disabled), button:not(:disabled)')?.focus();
 }
 $("picker-toggle").onclick = () => togglePicker();
@@ -873,7 +888,7 @@ $("hello-project").onclick = event => chooseProject(event);
 function chooseProject(event) {
   const here = idOf(homeOf(chat()));
   menu(event.currentTarget, [...sidebarProjects().map(p => ({ label: projectName(p), icon: lookOf(p), on: idOf(p) === here, toggle: true, run: () => newChat(idOf(p)) })),
-    null, { label: "Open SSH workspace", run: () => send("sshPicker") }, { label: "Open folder", hint: "Ctrl O", run: () => send("chooseProject") }, { label: "Import from GitHub", run: () => openGithub() }], { name: "Projects" });
+    null, { label: "Open SSH workspace", run: () => send("sshPicker") }, { label: "Open folder", hint: shortcutHint("Ctrl O"), run: () => send("chooseProject") }, { label: "Import from GitHub", run: () => openGithub() }], { name: "Projects" });
 }
 const agentMarks = { codex: "openai", claude: "anthropic", gemini: "gemini", antigravity: "antigravity" };
 choices($("agent"), option => {
@@ -938,6 +953,19 @@ document.addEventListener("mousedown", event => {
 
 /* State from the engine */
 const systemLight = matchMedia("(prefers-color-scheme: light)");
+// Temporary narrow-window choices must not overwrite the desktop preference.
+const narrowWorkspace = matchMedia("(max-width: 720px)");
+let narrowSidebar = false;
+function syncSidebar() {
+  const visible = narrowWorkspace.matches ? narrowSidebar : !model.prefs?.sidebar_collapsed;
+  document.body.classList.toggle("no-side", !visible);
+  $("toggle-side").setAttribute("aria-expanded", String(visible));
+}
+function setNarrowSidebar(visible) {
+  narrowSidebar = visible;
+  syncSidebar();
+}
+narrowWorkspace.addEventListener("change", () => setNarrowSidebar(false));
 function applyPrefs() {
   const p = model.prefs || {}, html = document.documentElement;
   html.style.fontSize = (p.font_scale || 100) + "%";
@@ -946,8 +974,7 @@ function applyPrefs() {
   html.dataset.accent = p.accent || "";
   html.toggleAttribute("data-compact", Boolean(p.compact));
   html.toggleAttribute("data-wrap", Boolean(p.wrap_code));
-  document.body.classList.toggle("no-side", Boolean(p.sidebar_collapsed));
-  $("toggle-side").setAttribute("aria-expanded", String(!p.sidebar_collapsed));
+  syncSidebar();
   html.dataset.theme = p.theme || "system";
   html.style.setProperty("--reading-width", (p.chat_width || 46) + "rem");
   html.toggleAttribute("data-light", ["paper", "light"].includes(p.theme) || (html.dataset.theme === "system" && systemLight.matches));

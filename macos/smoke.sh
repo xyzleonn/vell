@@ -45,6 +45,14 @@ setTimeout(() => {
     document.querySelector("#find-box").click();
     controls = controls && dialog.open && document.activeElement.id === "find";
     dialog.close();
+    const shortcut = (key, modifiers) => document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...modifiers }));
+    shortcut("m", { metaKey: true });
+    controls = controls && $("picker").hidden && $("picker-toggle").title.includes("⌃ M");
+    shortcut("m", { ctrlKey: true });
+    controls = controls && !$("picker").hidden && $("picker").clientHeight > 0;
+    press("Escape");
+    controls = controls && $("picker").hidden && $("folder-key").textContent === "⌘ O";
     showTerminal(true);
   } else {
     controls = true;
