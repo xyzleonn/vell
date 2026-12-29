@@ -32,7 +32,7 @@ Run `./run.sh --new` from the repository root to use Vell. This guide covers the
 - Open **Context → Preview context** to inspect the instructions, imported text and draft for a new turn. Provider history and images are excluded.
 - Under **Review & QA**, enter a trusted shell command to run in the current checkout. Optionally run it after successful turns when the chat becomes idle. Changing the command disables automation. Commands and automation are scoped to one chat for the current session.
 - The **Merge center** in that panel previews committed changes from open worktrees. Both checkouts must be clean and idle. Confirm a fast-forward to the project’s local checkout, or resolve divergent branches manually. Worktrees stay on disk.
-- **Project memory** in Context adds shared instructions to new requests across the project’s chats. The book button in the composer opens built-in and saved prompt templates.
+- **Project memory** in Context adds shared instructions to new requests across the project’s chats. Claude Code, Codex and agentic API chats receive it once per session, and again after you edit it, after their context is compacted or after a failed turn. Other providers receive it with every request. The book button in the composer opens built-in and saved prompt templates.
 - In **Browser**, take a **Baseline**, then **Compare** at the same viewport size. Vell keeps one baseline in memory and highlights changed pixels.
 - Automatic routing can favor lower-cost models within a provider for simple tasks or low remaining quota. Explicit model choices take priority.
 - After an interrupted turn, review the recovered prompt before resending. Resume queued requests separately.

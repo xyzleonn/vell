@@ -415,6 +415,11 @@ priv struct Connection {
     local_waiting_approval: bool = false
     local_read_folders: Set<str> = Set.new()
     pending_system_prompt: str = ""
+    /// The design documents and project memory this agent's conversation already holds.
+    /// None when that is unknown: a new session, a failed turn or a compacted context.
+    lead_seen: Option<str> = .None
+    /// What the running turn left out because of lead_seen.
+    lead_held: str = ""
 }
 
 priv struct SkillDraft {
@@ -1810,6 +1815,8 @@ priv fn reset_agent(mut project: Project, mut run: Connection) needs { Desktop, 
     run.sent_refs.clear()
     run.allowed.clear()
     run.context_now = 0
+    run.lead_seen = .None
+    run.lead_held = ""
     clean_stage(run.api_req_dir)
     run.api_req_dir = ""
     run.local_messages.clear()

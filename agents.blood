@@ -13,12 +13,14 @@ priv struct ModelHint {
 }
 
 priv fn recommend_model(provider: str, prompt: str) -> ModelHint {
-    let is_deep = contains_ascii_ci(prompt, "architect") ||
-        contains_ascii_ci(prompt, "refactor") ||
-        contains_ascii_ci(prompt, "security") ||
-        contains_ascii_ci(prompt, "debug") ||
-        contains_ascii_ci(prompt, "plan") ||
-        contains_ascii_ci(prompt, "review") ||
+    // Words that only contain "review" or "plan" must not order the expensive model.
+    let said = prompt.lower().replace("preview", "").replace("explan", "").replace("planet", "")
+    let is_deep = said.contains("architect") ||
+        said.contains("refactor") ||
+        said.contains("security") ||
+        said.contains("debug") ||
+        said.contains("plan") ||
+        said.contains("review") ||
         prompt.len() > 600
     if is_deep {
         return match provider {
@@ -744,6 +746,7 @@ priv fn finish_turn(mut project: Project, mut run: Connection) needs {
     // Compaction has no file changes. Keep the last editable turn and its Undo.
     if run.compacting {
         run.compacting = false
+        run.lead_seen = .None
         project.running = false
         project.waiting = false
         project.phase = "finished"
@@ -868,7 +871,10 @@ priv fn on_codex(mut project: Project, mut run: Connection, mut catalogs: Vec<Pr
             "item/started" => codex_tool(mut project, mut run, field(parameters, "item"), false)
             "item/completed" => {
                 let item = field(parameters, "item")
-                if property(item, "type") == "contextCompaction" { append_message(mut project, "status", "Context compacted.") }
+                if property(item, "type") == "contextCompaction" {
+                    append_message(mut project, "status", "Context compacted.")
+                    run.lead_seen = .None
+                }
                 codex_tool(mut project, mut run, item, true)
             }
             "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
@@ -1020,6 +1026,7 @@ priv fn on_claude(mut project: Project, mut run: Connection, mut catalogs: Vec<P
         "system" => {
             if property(message, "subtype") == "compact_boundary" {
                 append_message(mut project, "status", "Context compacted.")
+                run.lead_seen = .None
                 run.context_now = field(message, "compact_metadata").u64_or("post_tokens", 0) ?? 0
                 project.stats.context_used = run.context_now
             }

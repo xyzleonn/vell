@@ -174,6 +174,8 @@ priv fn turn_end(mut project: Project, mut run: Connection) {
     run.prompt = ""
     run.images.clear()
     run.snapshot_phase = ""
+    // The agent may never have read this turn's lead.
+    if run.cancelled || run.failure { run.lead_seen = .None }
     if run.cancelled {
         project.phase = "cancelled"
         append_message(mut project, "status", "Turn cancelled.")
@@ -320,18 +322,63 @@ priv fn submit_prompt(mut app: App, index: u64, raw: str, mode: str) needs { Des
     launch_turn(mut app, index, text)
 }
 
-priv fn turn_context(app: App, index: u64, text: str) -> str needs { std.sys.Env, std.sys.Fs } {
+/// What goes in front of a prompt. `stable` rarely changes between turns and comes first,
+/// so that a provider's prompt cache can reuse it. `rest` belongs to this turn.
+priv struct TurnLead {
+    stable: str = ""
+    rest: str = ""
+    /// Left out, because the agent's conversation already holds it.
+    held: str = ""
+    /// What the conversation holds once this turn has reached the agent.
+    seen: Option<str> = .None
+}
+
+/// Drops what a conversation already holds. `chat` is only for an agent without its own history.
+priv fn trim_lead(seen: Option<str>, stable: str, chat: str, rest: str) -> TurnLead {
+    let .Some(known) = seen else {
+        return TurnLead { stable: stable.clone(), rest: "$chat$rest", seen: .Some(stable.clone()) }
+    }
+    let same = known == stable
+    TurnLead {
+        stable: if same { "" } else { stable.clone() },
+        rest: rest.clone(),
+        held: if same { "$stable$chat" } else { chat.clone() },
+        seen: .Some(stable.clone())
+    }
+}
+
+/// Only these report every compaction, so only these can be trusted to still hold an earlier lead.
+priv fn keeps_lead(app: App, provider: str) -> bool {
+    if provider == "claude" || provider == "codex" { return true }
+    if find_binding(app.saved, provider) is .Some(binding) { return binding.agentic && binding.protocol == "openai" }
+    false
+}
+
+/// A path such as /Users/me/notes.md is not a command.
+priv fn is_slash_command(text: str) -> bool {
+    text.starts_with("/") && !(text.split(" ").get_cloned(0).unwrap_or("")[1..].contains("/"))
+}
+
+priv fn turn_lead(app: App, index: u64, text: str) -> TurnLead needs { std.sys.Env, std.sys.Fs } {
     let provider = app.saved.projects[index].provider.clone()
+    let api = provider.starts_with("api:")
     let fresh = !app.connections[index].started && app.saved.projects[index].session.is_empty()
-    let lead = if fresh || provider.starts_with("api:") { lead_context(app.saved.projects[index]) } else { "" }
-    lead = "${words_lead(app.saved, text, fresh)}$lead"
-    if provider.starts_with("api:") { lead = "${docs_block(std.sys.Env.var("HOME").unwrap_or(""), app.saved.projects[index].design, false)}$lead" }
+    let chat = if fresh || api { lead_context(app.saved.projects[index]) } else { "" }
+    let stable = if api { docs_block(std.sys.Env.var("HOME").unwrap_or(""), app.saved.projects[index].design, false) } else { "" }
     if project_index(app, owner_id(app.saved.projects[index])) is .Some(home_index) {
         let memory = app.saved.projects[home_index].memory.clone()
-        if !memory.is_empty() { lead = "$lead<project-memory>\n$memory\n</project-memory>\n" }
+        if !memory.is_empty() { stable.push("<project-memory>\n$memory\n</project-memory>\n") }
     }
-    let imported = context_for_prompt(app, index)
-    "$lead$imported"
+    let rest = "${words_lead(app.saved, text, fresh)}${context_for_prompt(app, index)}"
+    // Claude Code only runs a command that opens the message. The memory follows with the next prompt.
+    if provider == "claude" && is_slash_command(text) { return TurnLead { rest: "$chat$rest" } }
+    let seen: Option<str> = if keeps_lead(app, provider) && (api || !fresh) { app.connections[index].lead_seen.clone() } else { .None }
+    trim_lead(seen, stable, chat, rest)
+}
+
+priv fn turn_context(app: App, index: u64, text: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    let lead = turn_lead(app, index, text)
+    "${lead.stable}${lead.rest}"
 }
 
 priv fn session_context(app: App, index: u64) -> str needs { std.sys.Env, std.sys.Fs } {
@@ -358,16 +405,21 @@ priv fn launch_turn(mut app: App, index: u64, text: str) needs { Desktop, std.sy
     app.connections[index].browser = browser_server(app.saved.prefs.agent_browser)
     turn_begin(mut app, index, text)
     let fresh = !app.connections[index].started && app.saved.projects[index].session.is_empty()
-    let lead = protected_prompt(turn_context(app, index, text))
+    let parts = turn_lead(app, index, text)
+    let stable = protected_prompt(parts.stable)
+    let rest = protected_prompt(parts.rest)
+    app.connections[index].lead_seen = parts.seen.clone()
+    app.connections[index].lead_held = redact_export_text(parts.held, "")
     if provider.starts_with("api:") {
         append_message(mut app.saved.projects[index], "you", text)
         if find_binding(app.saved, provider) is .Some(binding) {
-            start_api_prompt(mut app, index, binding, protected_prompt("$lead$text"))
+            start_api_prompt(mut app, index, binding, stable, protected_prompt("$rest$text"))
         } else {
             append_message(mut app.saved.projects[index], "status", "The selected API binding is unavailable. Choose a provider and retry.")
         }
         if app.saved.projects[index].running { context_consumed(mut app, index) }
     } else if is_provider(provider) {
+        let lead = "$stable$rest"
         let soul_block = protected_prompt(session_context(app, index))
         let cli_lead = if provider == "claude" {
             app.connections[index].pending_system_prompt = soul_block

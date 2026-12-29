@@ -1512,6 +1512,91 @@ test "routing economizes within a provider while considering task complexity" {
     assert budget_hint("codex", "Fix a typo", false, true).effort == "low"
 }
 
+test "routing ignores words that only contain a complex one" {
+    assert recommend_model("claude", "Fix the preview button").model == "sonnet"
+    assert recommend_model("claude", "Shorten this explanation of the planets").effort == "medium"
+    assert recommend_model("claude", "Preview it, then review the diff").model == "opus"
+    assert recommend_model("claude", "Mach einen Zeitplan").effort == "high"
+}
+
+test "a prompt leaves out only what the conversation already holds" {
+    let first = trim_lead(.None, "memory", "chat", "words")
+    assert first.stable == "memory" && first.rest == "chatwords" && first.held.is_empty()
+    let next = trim_lead(first.seen, "memory", "chat", "words")
+    assert next.stable.is_empty() && next.rest == "words" && next.held == "memorychat"
+    let edited = trim_lead(next.seen, "new memory", "chat", "words")
+    assert edited.stable == "new memory" && edited.rest == "words" && edited.held == "chat"
+    assert trim_lead(.Some("memory"), "", "", "").stable.is_empty()
+}
+
+test "project memory reaches each session once and again when it could be lost" {
+    provide { std.sys.Host } {
+        let chat = Project { root: "/p", provider: "codex", session: "s1", memory: "Use tabs." }
+        let app = App { saved: Saved { projects: [chat], selected: "" }, connections: [Connection {}], state_file: "", state_root: "" }
+        let first = turn_lead(app, 0, "hello")
+        assert first.stable.contains("Use tabs.")
+        app.connections[0].lead_seen = first.seen.clone()
+        assert !turn_context(app, 0, "hello").contains("Use tabs.")
+        app.saved.projects[0].memory = "Use spaces."
+        assert turn_context(app, 0, "hello").contains("Use spaces.")
+
+        // A new session holds nothing, whatever an earlier one was told.
+        app.saved.projects[0].session = ""
+        app.connections[0].lead_seen = turn_lead(app, 0, "hello").seen.clone()
+        assert turn_context(app, 0, "hello").contains("Use spaces.")
+        app.saved.projects[0].session = "s1"
+
+        // These start from scratch or compact without a word, so they get it each time.
+        for name in ["opencode", "antigravity", "gemini"] {
+            app.saved.projects[0].provider = name.clone()
+            app.connections[0].lead_seen = turn_lead(app, 0, "hello").seen.clone()
+            assert turn_context(app, 0, "hello").contains("Use spaces.")
+        }
+
+        // A Claude Code command has to open the message; a path is no command.
+        app.saved.projects[0].provider = "claude"
+        app.connections[0].lead_seen = .None
+        assert turn_context(app, 0, "/compact").is_empty()
+        assert turn_lead(app, 0, "/compact").seen.is_none()
+        assert turn_context(app, 0, "/Users/me/notes.md is wrong").contains("Use spaces.")
+
+        // A failed turn may never have arrived.
+        app.connections[0].lead_seen = .Some("x")
+        app.connections[0].failure = true
+        turn_end(mut app.saved.projects[0], mut app.connections[0])
+        assert app.connections[0].lead_seen.is_none()
+    }
+}
+
+test "compaction puts a held back lead into the conversation" {
+    let run = Connection { lead_seen: .Some("rules"), lead_held: "rules and chat" }
+    run.local_messages = [LocalMessage { role: "system", content: "sys" }, LocalMessage { role: "user", content: "task" }]
+    let big = "x".repeat(4000)
+    for i in 0..10 { run.local_messages.push(LocalMessage { role: if i % 2 == 0 { "assistant" } else { "user" }, content: big.clone() }) }
+    assert compact_local_messages(mut run.local_messages, 8192)
+    restore_lead(mut run)
+    restore_lead(mut run)
+    assert run.lead_seen.is_none()
+    assert count_substring(run.local_messages[2].content, "rules and chat") == 1
+}
+
+test "Anthropic requests mark the unchanging part for the prompt cache" {
+    let body = anthropic_chat_body("m", "soul", TurnLead { stable: "memory", rest: "question" })
+    assert count_substring(body, "\"cache_control\"") == 2
+    assert body.contains("\"system\":[{\"type\":\"text\",\"text\":\"soul\",\"cache_control\":{\"type\":\"ephemeral\"}}]")
+    assert body.contains("\"content\":[{\"type\":\"text\",\"text\":\"memory\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"question\"}]")
+    let sent = std.json.Cursor.new(std.bytes.of_str(body)).field("messages")?
+    assert (sent.next_elem()?).is_some()
+    // The API rejects empty text blocks.
+    let bare = anthropic_chat_body("m", "", TurnLead { rest: "question" })
+    assert !bare.contains("cache_control") && !bare.contains("system") && !bare.contains("\"text\":\"\"")
+}
+
+test "an agent draft starts without tools" {
+    assert agent_draft_args("claude", "p").contains("--tools")
+    assert agent_draft_args("codex", "p").contains("features.shell_tool=false")
+}
+
 test "restart keeps interrupted work available and pauses queued messages" {
     let chat = Project { root: "/repo", running: true, active_prompt: "Review files", queued: ["Then test"] }
     restore_chat(mut chat)

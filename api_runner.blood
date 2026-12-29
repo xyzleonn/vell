@@ -110,9 +110,20 @@ priv fn spawn_openai_stream_request(
     true
 }
 
-priv fn start_api_prompt(mut app: App, index: u64, binding: ApiBinding, text: str) needs {
+/// Anthropic reuses a prompt only up to a marked block. The marks close what stays the same from
+/// turn to turn, so the chat and the new question are never written to the cache.
+priv fn anthropic_chat_body(model: str, soul: str, lead: TurnLead) -> str {
+    let mark = ",\"cache_control\":{\"type\":\"ephemeral\"}"
+    let system = if soul.trim().is_empty() { "" } else { "\"system\":[{\"type\":\"text\",\"text\":${quote(soul)}$mark}]," }
+    let first = if lead.stable.trim().is_empty() { "" } else { "{\"type\":\"text\",\"text\":${quote(lead.stable)}$mark}," }
+    "{\"model\":${quote(model)},\"max_tokens\":4096,$system\"messages\":[{\"role\":\"user\",\"content\":[$first{\"type\":\"text\",\"text\":${quote(lead.rest)}}]}]}"
+}
+
+/// `stable` is the part of the prompt that rarely changes between turns; it goes first.
+priv fn start_api_prompt(mut app: App, index: u64, binding: ApiBinding, stable: str, question: str) needs {
     Desktop, std.sys.Env, std.sys.Fs
 } {
+    let text = "$stable$question"
     let model = resolve_binding_model(app.saved.projects[index].model, binding)
     app.saved.projects[index].active_model = model.clone()
     if app.saved.projects[index].stats.context_limit == 0 || app.saved.projects[index].stats.context_limit == 200000 {
@@ -151,11 +162,7 @@ priv fn start_api_prompt(mut app: App, index: u64, binding: ApiBinding, text: st
         _ => "$base/chat/completions"
     }
     let body = match binding.protocol {
-        "anthropic" => if soul.is_empty() {
-            "{\"model\":${quote(model)},\"max_tokens\":4096,\"messages\":[{\"role\":\"user\",\"content\":${quote(text)}}]}"
-        } else {
-            "{\"model\":${quote(model)},\"max_tokens\":4096,\"system\":${quote(soul)},\"messages\":[{\"role\":\"user\",\"content\":${quote(text)}}]}"
-        }
+        "anthropic" => anthropic_chat_body(model, soul, TurnLead { stable: stable.clone(), rest: question.clone() })
         "gemini" => "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":${quote("$soul$text")}}]}]}"
         _ => "{\"model\":${quote(model)},\"messages\":[{\"role\":\"user\",\"content\":${quote("$soul$text")}}]}"
     }

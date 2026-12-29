@@ -819,6 +819,17 @@ priv fn import_agent_from_path(mut app: App, raw_path: str, is_folder: bool) nee
     notice("Imported agent profile: $imported_name.")
 }
 
+/// A draft is one JSON answer, so Claude Code and Codex start without the tools they would otherwise describe.
+priv fn agent_draft_args(provider: str, prompt: str) -> Vec<str> {
+    match provider {
+        "claude" => ["claude", "-p", prompt.clone(), "--output-format", "text", "--no-session-persistence", "--strict-mcp-config", "--tools", ""]
+        "gemini" => ["gemini", "-p", prompt.clone(), "--output-format", "text"]
+        "antigravity" => ["agy", "-p", prompt.clone(), "--output-format", "text"]
+        "opencode" => ["opencode", "run", prompt.clone()]
+        _ => ["codex", "exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "-c", "features.shell_tool=false", prompt.clone()]
+    }
+}
+
 /// Conversational AI Agent Creator (ChatGPT Dots / Hermes style):
 /// Sends the user's natural-language brief to the chosen provider (native API or CLI) and returns a JSON draft.
 priv fn start_ai_agent_creator(mut app: App, request: std.json.Cursor) needs { Desktop, std.sys.Env, std.sys.Fs } {
@@ -907,13 +918,7 @@ priv fn start_ai_agent_creator(mut app: App, request: std.json.Cursor) needs { D
         if !secret.is_empty() { let _ok = send_bytes("agentgen:api", secret) }
         Desktop.end_input(std.bytes.of_str("agentgen:api"))
     } else {
-        let args: Vec<str> = match provider {
-            "claude" => ["claude", "-p", prompt.clone(), "--output-format", "text"]
-            "gemini" => ["gemini", "-p", prompt.clone(), "--output-format", "text"]
-            "antigravity" => ["agy", "-p", prompt.clone(), "--output-format", "text"]
-            "opencode" => ["opencode", "run", prompt.clone()]
-            _ => ["codex", "exec", "--ephemeral", "--skip-git-repo-check", prompt.clone()]
-        }
+        let args = agent_draft_args(provider, prompt)
         if !model_override.is_empty() {
             if provider == "codex" { args.push("-m"); args.push(model_override.clone()) }
             else if provider != "opencode" { args.push("--model"); args.push(model_override.clone()) }

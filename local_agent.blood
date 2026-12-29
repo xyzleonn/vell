@@ -194,6 +194,8 @@ priv fn shrink_local_results(mut messages: Vec<LocalMessage>, ceiling: u64) -> b
     shrunk
 }
 
+const COMPACTED: str = "[Compacted "
+
 /// Compacts middle messages when nearing the local model's context ceiling (70%).
 /// Preserves system prompt, initial task, and the trailing messages without breaking tool_call/tool pairs.
 priv fn compact_local_messages(mut messages: Vec<LocalMessage>, ctx_limit: u64) -> bool {
@@ -212,7 +214,7 @@ priv fn compact_local_messages(mut messages: Vec<LocalMessage>, ctx_limit: u64) 
     if keep_start <= 2 {
         return shrink_local_results(mut messages, ceiling)
     }
-    let digest = "[Compacted ${keep_start - 2} earlier steps to stay within the local context window:]\n"
+    let digest = "$COMPACTED${keep_start - 2} earlier steps to stay within the local context window:]\n"
     for i in 2..keep_start {
         let msg = messages[i]
         if msg.role == "assistant" {
@@ -241,6 +243,16 @@ priv fn compact_local_messages(mut messages: Vec<LocalMessage>, ctx_limit: u64) 
     messages = move next
     shrink_local_results(mut messages, ceiling)
     true
+}
+
+/// Compaction cut the earlier messages this turn's shortened lead relied on, so it goes back in.
+priv fn restore_lead(mut run: Connection) {
+    run.lead_seen = .None
+    if run.lead_held.is_empty() || run.local_messages.len() < 3 { return }
+    let digest = run.local_messages[2].content
+    if digest.starts_with(COMPACTED) && !digest.contains(run.lead_held) {
+        run.local_messages[2].content.push("\n${run.lead_held}")
+    }
 }
 
 priv fn safe_local_rel_path(raw: str) -> str {
@@ -663,6 +675,7 @@ priv fn start_local_agent_turn(mut app: App, index: u64, binding: ApiBinding, te
     }
     if compact_local_messages(mut app.connections[index].local_messages, app.saved.projects[index].stats.context_limit) {
         append_message(mut app.saved.projects[index], "status", "Context auto-compacted for local model window.")
+        restore_lead(mut app.connections[index])
     }
     app.saved.projects[index].running = true
     app.connections[index].snapshot_phase = "before"
@@ -685,6 +698,7 @@ priv fn dispatch_local_model_step(mut app: App, index: u64, binding: ApiBinding)
     }
     if compact_local_messages(mut app.connections[index].local_messages, ctx_limit) {
         append_message(mut app.saved.projects[index], "status", "Context auto-compacted for local model window.")
+        restore_lead(mut app.connections[index])
     }
     let model = resolve_binding_model(app.saved.projects[index].model, binding)
     app.saved.projects[index].active_model = model.clone()

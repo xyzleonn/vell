@@ -147,6 +147,7 @@ priv fn compact_context(mut project: Project, mut run: Connection) needs { Deskt
         if run.local_messages.len() <= 8 {
             notice("There is nothing to compact yet.")
         } else if compact_local_messages(mut run.local_messages, 2048) {
+            run.lead_seen = .None
             project.stats.context_used = estimate_local_messages_tokens(run.local_messages)
             append_message(mut project, "status", "Local context compacted.")
         } else {
