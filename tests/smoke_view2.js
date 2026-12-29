@@ -420,10 +420,6 @@ async function smoke() {
   check(!artifact.querySelector(".artifact"), "Partial code ran as an artifact");
   markdown(artifact, demo + "\n```", true);
   check(!artifact.querySelector("iframe"), "Preview started without a click");
-  const rect = artifact.querySelector("iframe").getBoundingClientRect();
-  const logBounds = $("log").getBoundingClientRect();
-  check(rect.width > 0 && rect.left >= logBounds.left - 1 && rect.right <= logBounds.right + 1 &&
-    !$("side").querySelector(".artifact"), "Mockup appeared outside the chat");
   let interacted = false;
   function onPreview(e) {
     if (e.source === artifact.querySelector("iframe")?.contentWindow && e.origin === "null" && e.data === 42) interacted = true;
@@ -431,6 +427,10 @@ async function smoke() {
   window.addEventListener("message", onPreview);
   artifact.querySelector(".artifact-bar button").click();
   await wait(() => interacted, "HTML sandbox did not run");
+  const rect = artifact.querySelector("iframe").getBoundingClientRect();
+  const logBounds = $("log").getBoundingClientRect();
+  check(rect.width > 0 && rect.left >= logBounds.left - 1 && rect.right <= logBounds.right + 1 &&
+    !$("side").querySelector(".artifact"), "Mockup appeared outside the chat");
   window.removeEventListener("message", onPreview);
   artifact.querySelector(".artifact-bar button").click();
   check(artifact.querySelector("pre") && !artifact.querySelector("iframe"), "Code did not stop the preview");
