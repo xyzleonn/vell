@@ -1313,16 +1313,23 @@ priv fn on_acp(mut project: Project, mut run: Connection, mut catalogs: Vec<Prov
                         run.streaming_only = true
                     }
                     "tool_call" => {
-                        if property(update, "name") == "update_steps" { set_tasks(mut project, field(field(update, "args"), "steps")) }
+                        let tool_name = property(update, "name")
+                        if tool_name == "update_steps" { set_tasks(mut project, field(field(update, "args"), "steps")) }
                         let title = property(update, "title")
-                        append_step(mut project, title, step_label(property(update, "kind"), ""))
+                        let tool_kind = property(update, "kind")
+                        append_step(mut project, title, step_label(tool_kind, ""))
                         let id = property(update, "toolCallId")
-                        if title.contains("subagent") || title.contains("Subagent") || title.contains("Task") {
+                        let command = property(field(update, "rawInput"), "command")
+                        let is_subagent_tool = tool_name == "invoke_subagent" || tool_name == "Task" || tool_name == "Agent" ||
+                            (tool_name.is_empty() && command.is_empty() && tool_kind != "execute" && title.len() <= 120 &&
+                             (title.starts_with("Subagent") || title.starts_with("subagent") || title.starts_with("Task:")))
+                        if is_subagent_tool {
+                            let role = property(field(update, "args"), "Role")
+                            let label = if !role.is_empty() { role } else { excerpt(title, 80) }
                             record_subagent(mut project, SubAgentUpdate {
-                                id: id.clone(), role: title, prompt: "", status: "running"
+                                id: id.clone(), role: label, prompt: property(field(update, "args"), "Prompt"), status: "running"
                             })
                         }
-                        let command = property(field(update, "rawInput"), "command")
                         if !id.is_empty() && !command.is_empty() { run.commands.insert(move id, move command) }
                     }
                     "tool_call_update" => {

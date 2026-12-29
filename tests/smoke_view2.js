@@ -433,14 +433,14 @@ async function smoke() {
     if (e.source === artifact.querySelector("iframe")?.contentWindow && e.origin === "null" && e.data === 42) interacted = true;
   }
   window.addEventListener("message", onPreview);
-  artifact.querySelector(".artifact-bar button").click();
+  artifact.querySelector('.artifact-bar [data-mode="preview"]').click();
   await wait(() => interacted, "HTML sandbox did not run");
   const rect = artifact.querySelector("iframe").getBoundingClientRect();
   const logBounds = $("log").getBoundingClientRect();
   check(rect.width > 0 && rect.left >= logBounds.left - 1 && rect.right <= logBounds.right + 1 &&
     !$("side").querySelector(".artifact"), "Mockup appeared outside the chat");
   window.removeEventListener("message", onPreview);
-  artifact.querySelector(".artifact-bar button").click();
+  artifact.querySelector('.artifact-bar [data-mode="raw"]').click();
   check(artifact.querySelector("pre") && !artifact.querySelector("iframe"), "Code did not stop the preview");
   markdown(artifact, "![Preview](preview.png)", true);
   artifact.querySelector(".artifact-bar button").click();
@@ -613,7 +613,9 @@ async function smoke() {
   check(!$("diff").hidden, "Home missed Changes");
   $("panel-list").click();
   check(openMenu?.querySelectorAll('[role="option"]').length === panelTabs.length, "Panel picker is incomplete");
-  openMenu.querySelectorAll(".item")[3].click();
+  const ctxItem = [...openMenu.querySelectorAll(".item")].find(n => n.querySelector(".label")?.textContent === "Context");
+  check(Boolean(ctxItem), "Context missing from panel picker");
+  ctxItem.click();
   check(!$("ctx").hidden, "Panel picker failed");
   window.receive({ kind: "contextPreview", key: model.selected, data: "Fixture preview" });
   drawContext();

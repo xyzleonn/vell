@@ -28,22 +28,28 @@ function artifactCard(path, source) {
     bar.append(button);
     return button;
   }
-  let encoded, url;
+  const view = active ? el("span", { className: "view-toggle", role: "group", ariaLabel: "Artifact view" },
+    ...[["raw", "Raw", !file], ["preview", "Preview", false]].map(([value, label, pressed]) => {
+      const button = el("button", { type: "button", textContent: label, onclick: () => setMode(value) });
+      button.dataset.mode = value;
+      button.setAttribute("aria-pressed", String(pressed));
+      return button;
+    })) : null;
+  if (view) bar.append(view);
+  let encoded, url, chatKey = "", mode = file ? "" : "raw", loading = false, toggle = null;
   function showCode() {
+    mode = "raw";
+    if (view) setViewToggle(view, "raw");
     stage.replaceChildren(buildBlock(["code", source]));
-    toggle.textContent = "Preview";
   }
   function preview() {
+    mode = "preview";
     if (/\.svg$/i.test(name)) {
       stage.replaceChildren(el("img", { alt: name, src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(source) }));
-      toggle.textContent = "Code";
+      if (view) setViewToggle(view, "preview");
     } else if (active) {
-      const frame = el("iframe", { title: name, src: "artifact.html", referrerPolicy: "no-referrer" });
-      frame.setAttribute("sandbox", "allow-scripts");
-      frame.setAttribute("allow", "camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'");
-      frame.addEventListener("load", () => frame.contentWindow.postMessage(source, "*"), { once: true });
-      stage.replaceChildren(frame);
-      toggle.textContent = "Code";
+      stage.replaceChildren(htmlPreviewFrame(source, path, chatKey, file));
+      if (view) setViewToggle(view, "preview");
     } else {
       const tag = url.startsWith("data:image/") ? "img" : url.startsWith("data:video/") ? "video" : "audio";
       const media = el(tag, { src: url, alt: name, controls: true, preload: "metadata" });
@@ -53,22 +59,41 @@ function artifactCard(path, source) {
         stage.replaceChildren(zoom);
       } else stage.replaceChildren(media);
       media.onerror = () => { stage.textContent = "Cannot play this format here. Save a copy to open it externally."; };
-      toggle.textContent = "Close";
+      if (toggle) toggle.textContent = "Close";
     }
+  }
+  function setMode(next) {
+    if (!active || loading) return;
+    if (file && !url) {
+      if (view) setViewToggle(view, next);
+      load(next === "raw");
+      return;
+    }
+    if (next === "raw") showCode(); else preview();
   }
   function load(codeOnly = false) {
     const chat = model.selected, key = JSON.stringify([chat, path]);
-    toggle.disabled = reload.disabled = inspect.disabled = true;
+    chatKey = chat;
+    loading = true;
+    if (view) for (const button of view.querySelectorAll("button")) button.disabled = true;
+    else if (toggle) toggle.disabled = true;
+    reload.disabled = true;
     const pending = artifactRequests.get(key) || new Set();
     function finish(message) {
       clearTimeout(timer);
       pending.delete(finish);
       if (!pending.size) artifactRequests.delete(key);
       if (!card.isConnected) return;
-      toggle.disabled = reload.disabled = inspect.disabled = false;
+      loading = false;
+      if (view) for (const button of view.querySelectorAll("button")) button.disabled = false;
+      else if (toggle) toggle.disabled = false;
+      reload.disabled = false;
       if (message.kind !== "artifactData") {
         if (url) notice(message.data);
-        else stage.textContent = message.data;
+        else {
+          stage.textContent = message.data;
+          if (view) setViewToggle(view, "");
+        }
         return;
       }
       url = message.data;
@@ -76,7 +101,6 @@ function artifactCard(path, source) {
       if (active) source = new TextDecoder().decode(Uint8Array.from(atob(encoded), c => c.charCodeAt(0)));
       save.hidden = false;
       reload.hidden = false;
-      inspect.hidden = true;
       if (codeOnly) showCode(); else preview();
     }
     const timer = setTimeout(() => finish({ data: "Preview timed out. Try again." }), 15000);
@@ -84,17 +108,16 @@ function artifactCard(path, source) {
     artifactRequests.set(key, pending);
     if (pending.size === 1) send("workspaceRead", { chat, path, artifact: true });
   }
-  const toggle = action("Preview", () => {
-    if (file && !url) load();
-    else if (active && stage.querySelector("iframe,img")) showCode();
-    else if (stage.querySelector("img,video,audio")) {
-      stage.replaceChildren();
-      toggle.textContent = "Preview";
-    } else preview();
-  });
-  const inspect = action("Code", () => load(true));
-  inspect.hidden = !file || !active;
-  const reload = action("Reload", () => load(active && !stage.querySelector("iframe,img")));
+  if (!active) {
+    toggle = action("Preview", () => {
+      if (stage.querySelector("img,video,audio")) {
+        stage.replaceChildren();
+        toggle.textContent = "Preview";
+      } else if (!url) load();
+      else preview();
+    });
+  }
+  const reload = action("Reload", () => load(active ? mode === "raw" : false));
   reload.hidden = true;
   const expand = action("Expand", () => {
     const full = card.classList.toggle("expanded");

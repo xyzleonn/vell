@@ -466,6 +466,20 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
             let squad_id = property(request, "squad")
             let task = property(request, "task")
             let chosen_provider = property(request, "provider")
+            let chosen_model = property(request, "model")
+            let as_chats = request.bool_or("chats", false) ?? false
+            if as_chats {
+                launch_swarm_chats(mut app, index, SwarmLaunchArgs {
+                    squad_id: squad_id,
+                    template_id: tpl_id,
+                    task: task,
+                    provider: chosen_provider,
+                    model: chosen_model,
+                    role: property(request, "role"),
+                    prompt: property(request, "prompt")
+                })
+                return
+            }
             if !squad_id.is_empty() {
                 if find_swarm_squad(catalog, squad_id) is .Some(squad) {
                     let count: u64 = 0
@@ -476,7 +490,7 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
                             if spawn_subagent_direct(mut app, index, SubagentLaunch {
                                 role: tpl.role.clone(),
                                 provider: use_prov,
-                                model: "",
+                                model: chosen_model.clone(),
                                 prompt: prompt
                             }) { count = count + 1 }
                         }
@@ -497,7 +511,7 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
                 if spawn_subagent_direct(mut app, index, SubagentLaunch {
                     role: tpl.role.clone(),
                     provider: use_prov,
-                    model: "",
+                    model: chosen_model,
                     prompt: prompt
                 }) {
                     persist(app)

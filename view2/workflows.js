@@ -367,17 +367,41 @@ $("ssh-retry").onclick = () => send("sshReconnect");
 $("ssh-close").onclick = () => send("quit");
 
 let editor = null, leavingFile = false;
+function fileRoot(key = model.selected) {
+  return (model.projects.find(p => idOf(p) === key) || chat())?.root || "";
+}
 function clearFileImage() {
   $("file-image").replaceChildren();
   $("file-image").hidden = true;
+  $("file-preview").replaceChildren();
+  $("file-preview").hidden = true;
+  $("file-view").hidden = true;
   $("file-body").hidden = false;
+}
+function showWorkspaceView(mode) {
+  if (!editor) return;
+  const previewable = Boolean(editor.kind);
+  editor.mode = mode === "preview" && previewable && !$("file-body").disabled ? "preview" : "raw";
+  const previewing = editor.mode === "preview";
+  $("file-view").hidden = !previewable || $("file-body").disabled;
+  setViewToggle($("file-view"), editor.mode);
+  $("file-image").hidden = true;
+  $("file-image").replaceChildren();
+  $("file-preview").hidden = !previewing;
+  $("file-body").hidden = previewing;
+  if (previewing) {
+    $("file-preview").replaceChildren(renderFilePreview(editor.kind, $("file-body").value, editor.path, fileRoot(editor.key), editor.key));
+  } else {
+    $("file-preview").replaceChildren();
+    if (editor.jump) { selectLine($("file-body"), editor.jump); editor.jump = 0; }
+  }
 }
 function openWorkspaceFiles(path = "", line = 0, targetKey = "") {
   clearFileImage();
   const key = targetKey || model.selected;
   const item = model.projects.find(p => idOf(p) === key) || chat();
   if (!item) return;
-  editor = { key: idOf(item), path: "", expected: "", pending: false, jump: line };
+  editor = { key: idOf(item), path: "", expected: "", pending: false, jump: line, kind: "", mode: "raw" };
   $("file-path").textContent = item.root;
   $("file-filter").value = $("file-body").value = $("file-result").textContent = "";
   $("file-body").disabled = $("file-save").disabled = true;
@@ -428,6 +452,9 @@ function drawWorkspaceFiles(paths) {
     clearFileImage();
     editor.path = path;
     editor.pending = true;
+    editor.jump = 0;
+    editor.kind = "";
+    editor.mode = "raw";
     $("file-body").disabled = $("file-save").disabled = true;
     $("file-body").value = "";
     $("file-path").textContent = path;
@@ -448,21 +475,59 @@ $("file-save").onclick = () => {
 };
 let linkedFile = null;
 function openLinkedFile(path, line) {
-  linkedFile = { key: model.selected, path, line };
-  $("linked-path").textContent = path;
+  linkedFile = { key: model.selected, path, line, kind: "", source: null, image: null, mode: "raw" };
+  $("linked-path").textContent = $("linked-path").title = path;
+  if ($("linked-copy")) {
+    $("linked-copy").hidden = false;
+    $("linked-copy").onclick = () => { send("copy", { data: path }); notice("Copied path"); };
+  }
+  $("linked-view").hidden = true;
+  setViewToggle($("linked-view"), "raw");
   $("linked-content").textContent = "Loading…";
   showPanel("linked-file");
   act("workspaceRead", { path, preview: true, linked: true });
 }
+function showLinkedFile(mode) {
+  if (!linkedFile) return;
+  const body = $("linked-content");
+  if (linkedFile.kind === "image") {
+    $("linked-view").hidden = true;
+    body.replaceChildren(imageButton(linkedFile.image, linkedFile.path.split("/").pop()));
+    return;
+  }
+  const previewable = canPreviewText(linkedFile.path) && linkedFile.source !== null;
+  $("linked-view").hidden = !previewable;
+  const next = previewable && mode === "preview" ? "preview" : "raw";
+  linkedFile.mode = next;
+  setViewToggle($("linked-view"), next);
+  if (next === "preview") {
+    body.replaceChildren(renderFilePreview(linkedFile.kind, linkedFile.source, linkedFile.path, fileRoot(linkedFile.key), linkedFile.key));
+    return;
+  }
+  const text = el("textarea", { readOnly: true, value: linkedFile.source ?? "", ariaLabel: linkedFile.path });
+  body.replaceChildren(text);
+  if (linkedFile.line && panel === "linked-file" && !$("rpanel").hidden) selectLine(text, linkedFile.line);
+}
+for (const button of $("linked-view").querySelectorAll("button[data-mode]"))
+  button.onclick = () => { if (linkedFile) showLinkedFile(button.dataset.mode); };
+for (const button of $("file-view").querySelectorAll("button[data-mode]"))
+  button.onclick = () => { if (editor) showWorkspaceView(button.dataset.mode); };
 function receiveFile(message) {
+  if (receivePreviewAsset(message)) return;
   if (linkedFile?.key === message.key && linkedFile.path === message.tab) {
-    const body = $("linked-content");
-    if (message.kind === "fileError") body.textContent = message.data;
-    else if (message.kind === "fileImage") body.replaceChildren(imageButton(message.data, message.tab));
-    else {
-      const text = el("textarea", { readOnly: true, value: message.data, ariaLabel: message.tab });
-      body.replaceChildren(text);
-      if (linkedFile.line && panel === "linked-file" && !$("rpanel").hidden) selectLine(text, linkedFile.line);
+    if (message.kind === "fileError") {
+      linkedFile.kind = ""; linkedFile.source = null; linkedFile.image = null;
+      $("linked-view").hidden = true;
+      $("linked-content").textContent = message.data;
+    } else if (message.kind === "fileImage") {
+      linkedFile.kind = "image"; linkedFile.image = message.data; linkedFile.source = null;
+      showLinkedFile("preview");
+    } else {
+      const kind = previewKind(linkedFile.path);
+      linkedFile.kind = kind === "image" ? "" : kind;
+      linkedFile.source = message.data;
+      linkedFile.image = null;
+      showLinkedFile(canPreviewText(linkedFile.path) && !linkedFile.line ? "preview" : "raw");
     }
   }
   if (!editor || editor.key !== message.key || editor.path !== message.tab) return;
@@ -473,8 +538,14 @@ function receiveFile(message) {
     return;
   }
   if (message.kind === "fileImage") {
+    editor.kind = "image";
+    editor.mode = "preview";
     $("file-body").hidden = true;
+    $("file-preview").hidden = true;
+    $("file-preview").replaceChildren();
+    $("file-view").hidden = true;
     $("file-image").hidden = false;
+    $("file-save").disabled = true;
     $("file-result").textContent = "";
     const preview = imageButton(message.data, message.tab);
     const img = preview.firstChild;
@@ -487,11 +558,17 @@ function receiveFile(message) {
     $("file-image").replaceChildren(preview);
     return;
   }
+  const loaded = message.kind !== "fileSaved";
   editor.expected = $("file-body").value = message.data;
+  editor.kind = canPreviewText(editor.path) ? previewKind(editor.path) : "";
+  if (loaded) editor.mode = editor.kind && !editor.jump ? "preview" : "raw";
+  else if (!editor.mode) editor.mode = "raw";
   $("file-body").disabled = false;
-  if (editor.jump) { selectLine($("file-body"), editor.jump); editor.jump = 0; }
+  $("file-image").hidden = true;
+  $("file-image").replaceChildren();
   $("file-save").disabled = true;
-  $("file-result").textContent = message.kind === "fileSaved" ? "Saved" : "";
+  $("file-result").textContent = loaded ? "" : "Saved";
+  showWorkspaceView(editor.mode);
 }
 
 function openHandoff() {

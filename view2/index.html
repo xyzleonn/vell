@@ -10,11 +10,13 @@
   <script defer src="vendor/xterm.js"></script>
   <script defer src="vendor/addon-fit.js"></script>
   <script defer src="md.js"></script>
+  <script defer src="preview.js"></script>
   <script defer src="icons.js"></script>
   <script defer src="menu.js"></script>
   <script defer src="artifacts.js"></script>
   <script defer src="app.js"></script>
   <script defer src="usage.js"></script>
+  <script defer src="swarm.js"></script>
   <script defer src="panels.js"></script>
   <script defer src="workflows.js"></script>
   <script defer src="tools.js"></script>
@@ -127,6 +129,7 @@
           <button type="button" role="tab" data-panel="ctx" aria-controls="ctx">Context</button>
           <button type="button" role="tab" data-panel="notes" aria-controls="notes">Notes</button>
           <button type="button" role="tab" data-panel="board" aria-controls="board">Tasks</button>
+          <button type="button" role="tab" data-panel="swarm" aria-controls="swarm">Swarm</button>
           <button type="button" role="tab" data-panel="split-chat" aria-controls="split-chat">Split</button>
           <button type="button" role="tab" data-panel="inbox" aria-controls="inbox">Approvals</button>
           <button type="button" role="tab" data-panel="timeline" aria-controls="timeline">Timeline</button>
@@ -192,8 +195,19 @@
         <div class="row"><button id="board-notes" class="outline">From notes</button><button id="board-issues" class="outline">From GitHub issues</button></div>
         <div id="board-list"></div>
       </section>
+      <section id="swarm" role="tabpanel" aria-label="Swarm" hidden></section>
       <section id="ctx" aria-label="Context" hidden></section>
-      <section id="linked-file" hidden><strong id="linked-path">Select a file link in chat</strong><div id="linked-content"></div></section>
+      <section id="linked-file" hidden>
+        <header class="linked-head">
+          <strong id="linked-path">Select a file link in chat</strong>
+          <div id="linked-view" class="view-toggle" role="group" aria-label="Linked file view" hidden>
+            <button type="button" data-mode="raw" aria-pressed="false">Raw</button>
+            <button type="button" data-mode="preview" aria-pressed="true">Preview</button>
+          </div>
+          <button type="button" id="linked-copy" class="outline" hidden>Copy path</button>
+        </header>
+        <div id="linked-content"><p class="none">Click any file link in chat to preview it here.</p></div>
+      </section>
       <section id="notes" aria-label="Notes" hidden>
         <header><h2>Notes</h2><span id="notes-state" role="status"></span></header>
         <textarea id="notes-text" aria-label="Notes" placeholder="Loose thoughts, plans, links. Saved as you type." spellcheck="false" maxlength="60000"></textarea>
@@ -223,11 +237,18 @@
     <div class="row"><button id="ssh-close">Close window</button><button class="primary" id="ssh-retry">Reconnect</button></div>
   </dialog>
   <dialog id="workspace-files" class="sheet" aria-labelledby="workspace-file-title">
-    <header><h2 id="workspace-file-title">Workspace files</h2><button class="only" id="file-close" data-icon="close" aria-label="Close files"></button></header>
+    <header><h2 id="workspace-file-title">Workspace files</h2>
+      <div id="file-view" class="view-toggle" role="group" aria-label="File view" hidden>
+        <button type="button" data-mode="raw" aria-pressed="false">Raw</button>
+        <button type="button" data-mode="preview" aria-pressed="true">Preview</button>
+      </div>
+      <button class="only" id="file-close" data-icon="close" aria-label="Close files"></button>
+    </header>
     <input id="file-filter" placeholder="Filter project files" aria-label="Filter project files">
     <div id="file-list"></div>
     <label id="file-path" for="file-body"></label>
     <div id="file-image" hidden></div>
+    <div id="file-preview" hidden></div>
     <textarea id="file-body" spellcheck="false" disabled></textarea>
     <div class="row"><span id="file-result" role="status"></span><button class="primary" id="file-save" disabled>Save</button></div>
   </dialog>

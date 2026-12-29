@@ -62,20 +62,77 @@ function showDiff(open = !diffOpen()) {
 
 /* The side panel: one place with tabs for everything that stays closed until asked for. */
 let panel = "diff";
+const panelMeta = {
+  diff: { icon: "changes", hint: "Git diff & commit" },
+  term: { icon: "terminal", hint: "Project shell" },
+  browser: { icon: "globe", hint: "Live preview & agent tab" },
+  "linked-file": { icon: "code", hint: "Linked file preview" },
+  swarm: { icon: "branch", hint: "Parallel agent chats" },
+  inbox: { icon: "inbox", hint: "Pending tool permissions" },
+  timeline: { icon: "clock", hint: "Agent steps & runs" },
+  "split-chat": { icon: "second", hint: "Second chat side-by-side" },
+  board: { icon: "plan", hint: "Tasks from notes & issues" },
+  notes: { icon: "notes", hint: "Project scratchpad" },
+  ctx: { icon: "usage", hint: "Tokens & prompt details" },
+  review: { icon: "check", hint: "Checks & merge center" },
+  points: { icon: "undo", hint: "Git restore points" }
+};
 const panelTabs = [...$("ptabs").querySelectorAll("[data-panel]")];
 const panels = panelTabs.map(button => button.dataset.panel);
+const panelLabels = new Map();
 for (const button of panelTabs) {
   const id = button.dataset.panel;
+  const label = button.textContent.trim();
+  const meta = panelMeta[id];
+  panelLabels.set(id, label);
   button.id = "panel-tab-" + id;
   button.setAttribute("aria-controls", id);
+  if (meta?.hint) button.title = `${label} — ${meta.hint}`;
+  if (meta?.icon) button.replaceChildren(svg(meta.icon), el("span", { textContent: label }));
   $(id).setAttribute("role", "tabpanel");
   $(id).setAttribute("aria-labelledby", button.id);
   $(id).tabIndex = 0;
   button.onclick = () => showPanel(id);
 }
-$("panel-list").onclick = () => menu($("panel-list"), panelTabs.map(button => ({
-  label: button.textContent, on: button.dataset.panel === panel, run: () => showPanel(button.dataset.panel)
-})), { role: "listbox", end: true, name: "All panels" });
+function setTabBadge(id, count, tone = "") {
+  const button = $("panel-tab-" + id);
+  if (!button) return;
+  let badge = button.querySelector(".tab-badge");
+  const next = count ? String(count) : "";
+  const nextClass = tone ? `tab-badge ${tone}` : "tab-badge";
+  if (!next) {
+    if (!badge) return;
+    badge.remove();
+    if (!$("rpanel").hidden) revealPanel();
+    return;
+  }
+  const changed = !badge || badge.textContent !== next || badge.className !== nextClass;
+  if (!badge) {
+    badge = el("span", { className: nextClass, textContent: next });
+    button.append(badge);
+  } else {
+    badge.textContent = next;
+    badge.className = nextClass;
+  }
+  if (changed && !$("rpanel").hidden) revealPanel();
+}
+function updatePanelBadges() {
+  setTabBadge("inbox", Array.isArray(inbox) ? inbox.length : 0, "warn");
+  const item = chat();
+  const activeSwarm = item && typeof swarmChatsFor === "function"
+    ? swarmChatsFor(item).filter(p => p.running || p.waiting).length : 0;
+  setTabBadge("swarm", activeSwarm, "live");
+}
+$("panel-list").onclick = () => menu($("panel-list"), panelTabs.map(button => {
+  const id = button.dataset.panel, meta = panelMeta[id];
+  return {
+    label: panelLabels.get(id),
+    hint: meta?.hint || "",
+    icon: meta?.icon ? svg(meta.icon) : null,
+    on: id === panel,
+    run: () => showPanel(id)
+  };
+}), { role: "listbox", end: true, name: "All panels" });
 // Keep whole tabs in view. Reserve space for the current tool, then fill
 // from the left so the common tools keep their positions as space allows.
 function revealPanel() {
@@ -128,13 +185,17 @@ function openPanel(tab, takeFocus = true) {
   if (tab === "review") openReview();
   if (tab === "points") drawPoints();
   if (tab === "board") drawBoard();
+  if (tab === "swarm") openSwarm();
   if (tab === "ctx") { contextKey = ""; $("context-preview")?.remove(); drawContext(); }
   if (tab === "notes") { switchNotes(); if (takeFocus) $("notes-text").focus(); }
 }
 function switchPanel() {
   linkedFile = null;
   $("linked-path").textContent = "Select a file link in chat";
-  $("linked-content").replaceChildren();
+  $("linked-path").title = "";
+  if ($("linked-copy")) $("linked-copy").hidden = true;
+  $("linked-view").hidden = true;
+  $("linked-content").replaceChildren(el("p", { className: "none", textContent: "Click any file link in chat to preview it here." }));
   termAsk = null;
   // Hiding the old shell would drop the keyboard; it goes to the message box, never into another shell.
   if ($("term").contains(document.activeElement)) {
@@ -428,6 +489,7 @@ function actions() {
     add("Project memory", () => openMemory(home));
     add("Prompt templates", openPrompts);
     add("Agent timeline", () => showPanel("timeline"));
+    add("Swarm", () => showPanel("swarm"));
     add("Chat chapters", openChapters);
     add("Create chat folder", () => addFolder(home));
     add("Move chat to folder", () => organizeChat(item));
@@ -688,6 +750,7 @@ window.receive = message => {
   const here = message.key === model.selected, data = () => JSON.parse(message.data);
   switch (message.kind) {
     case "artifactData": case "artifactError": receiveArtifact(message); break;
+    case "swarmTemplates": receiveSwarmTemplates(message.key, data()); break;
     case "remote": {
       const status = data();
       $("remote-enable").checked = status.on;
@@ -698,7 +761,7 @@ window.receive = message => {
       break;
     }
     // Comes right before every state and belongs to it.
-    case "inbox": inbox = data(); break;
+    case "inbox": inbox = data(); updatePanelBadges(); break;
     case "committed": if ($("commit-text").value.trim() === message.data) $("commit-text").value = ""; break;
     case "contextPreview":
       if (here && !$("ctx").hidden) $("context-preview").textContent = message.data || "Empty prompt";
@@ -780,7 +843,7 @@ window.receive = message => {
     case "sshStatus": showSSHStatus(message.key, message.data); break;
     case "files": case "filesFiltered": if (here && $("workspace-files").open) drawWorkspaceFiles(data()); break;
     case "fileImage": case "fileLoaded": case "fileSaved": case "fileError": receiveFile(message); break;
-    case "state": takeState(fillState(data(), message.tab)); break;
+    case "state": takeState(fillState(data(), message.tab)); updatePanelBadges(); break;
     case "prefs":
       model.prefs = data();
       if (!model.prefs.agent_browser && (agentPage || agentUrl)) {
@@ -794,7 +857,7 @@ window.receive = message => {
     case "approval": if (!message.key || here) drawApproval(data()); break;
     // The changes panel shows a refresh by itself.
     case "notice": if (message.data && message.data !== "Open a folder to start." && message.data !== "Refreshed Git diff.") notice(message.data); break;
-    case "models": { const next = data(); catalogs.set(next.provider, next); if (chat()?.provider === next.provider) drawPicker(chat()); break; }
+    case "models": { const next = data(); catalogs.set(next.provider, next); if (chat()?.provider === next.provider) drawPicker(chat()); if (!$("rpanel").hidden && !$("swarm").hidden) drawSwarm(); break; }
     case "commands": if (here) { commands = data(); if ($("found-window").open) drawFound(searchChats); if ($("skills").open) drawSkills(); } break;
     case "mentionResults": if (here && wordAt()?.[1] === lastMentionQuery) { picked = 0; showSuggest(data().map(file => ({ label: file, file }))); } break;
     case "gitBadge": gits.set(message.key, data()); if (here && chat()) drawUnder(chat()); break;

@@ -82,6 +82,97 @@ priv fn create_chat(mut app: App, source_id: str, category: str, branch: str) ne
     select_chat(mut app, id)
 }
 
+priv struct SwarmLaunchArgs {
+    squad_id: str
+    template_id: str
+    task: str
+    provider: str
+    model: str
+    role: str
+    prompt: str
+}
+
+priv fn spawn_swarm_chat(mut app: App, source_index: u64, spec: SubagentLaunch) -> str needs {
+    Desktop, std.sys.Fs, std.sys.Env
+} {
+    let source = app.saved.projects[source_index].clone()
+    let owner = owner_id(source)
+    if project_index(app, owner) is .Some(home) {
+        let _ = add_category(mut app.saved.projects[home], "Swarm")
+    }
+    let number = free_chat_number(app, owner)
+    let id = "$owner#$number"
+    let use_prov = if is_provider(spec.provider) { spec.provider.clone() } else { source.provider.clone() }
+    let title = sanitize_setting(spec.role, 60)
+    let final_title = if title.is_empty() { "Swarm $number" } else { move title }
+    app.saved.projects.push(Project {
+        checkout: source.checkout.clone(), capabilities: provider_capabilities(use_prov),
+        root: source.root.clone(), id: id.clone(), parent: owner, title: move final_title, category: "Swarm",
+        provider: move use_prov, model: sanitize_setting(spec.model, 80), effort: source.effort.clone(),
+        agent_profile: source.agent_profile.clone(),
+        access_mode: source.access_mode.clone(), env_mode: source.env_mode.clone(),
+        cloud_host: source.cloud_host.clone(), design: source.design.clone(), is_blood: source.is_blood, mcp_off: source.mcp_off.clone()
+    })
+    app.connections.push(Connection {})
+    let new_index = app.saved.projects.len() - 1
+    submit_prompt(mut app, new_index, spec.prompt, "")
+    id
+}
+
+priv fn spawn_swarm_template_chat(mut app: App, source_index: u64, root: str, tpl: SwarmTemplate, args: SwarmLaunchArgs) needs {
+    Desktop, std.sys.Fs, std.sys.Env
+} {
+    let use_prov = if !args.provider.is_empty() { args.provider.clone() } else { tpl.provider.clone() }
+    let prompt = build_swarm_prompt(root, tpl, args.task)
+    let _ = spawn_swarm_chat(mut app, source_index, SubagentLaunch {
+        role: tpl.role.clone(),
+        provider: use_prov,
+        model: args.model.clone(),
+        prompt: prompt
+    })
+}
+
+priv fn launch_swarm_chats(mut app: App, index: u64, args: SwarmLaunchArgs) needs {
+    Desktop, std.sys.Fs, std.sys.Env
+} {
+    let root = app.saved.projects[index].root.clone()
+    let catalog = swarm_template_catalog(root)
+    if !args.squad_id.is_empty() {
+        if find_swarm_squad(catalog, args.squad_id) is .Some(squad) {
+            let count: u64 = 0
+            for tid in squad.template_ids {
+                if find_swarm_template(catalog, tid) is .Some(tpl) {
+                    spawn_swarm_template_chat(mut app, index, root, tpl, args)
+                    count = count + 1
+                }
+            }
+            if count > 0 { notice("Launched ${squad.label} ($count chats).") }
+        } else {
+            notice("Unknown swarm squad.")
+        }
+        return
+    }
+    if !args.template_id.is_empty() {
+        if find_swarm_template(catalog, args.template_id) is .Some(tpl) {
+            let role_name = tpl.role.clone()
+            spawn_swarm_template_chat(mut app, index, root, tpl, args)
+            notice("Launched $role_name.")
+        } else {
+            notice("Unknown swarm template.")
+        }
+        return
+    }
+    if !args.prompt.is_empty() {
+        let _ = spawn_swarm_chat(mut app, index, SubagentLaunch {
+            role: if args.role.is_empty() { "Specialist" } else { args.role.clone() },
+            provider: args.provider.clone(),
+            model: args.model.clone(),
+            prompt: args.prompt.clone()
+        })
+        notice("Launched swarm chat.")
+    }
+}
+
 /// Names a numbered chat after its first message.
 priv fn title_from_prompt(mut project: Project, text: str) {
     if !project.title.is_empty() && !project.title.starts_with("Chat ") { return }

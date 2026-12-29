@@ -68,14 +68,14 @@ DRIVER = """
       if (n === 1) {
         const card = document.querySelector("#log .agent .artifact");
         if (!card || card.querySelector("iframe")) throw Error("Expected an idle mockup card");
-        card.querySelector(".artifact-bar button").click();
+        card.querySelector('.artifact-bar [data-mode="preview"]').click();
         await wait(() => card.querySelector("iframe"), "mockup did not open");
         const log = $("log").getBoundingClientRect();
         const bounds = card.querySelector("iframe").getBoundingClientRect();
         if (!bounds.width || bounds.left < log.left - 1 || bounds.right > log.right + 1 ||
             bounds.bottom <= log.top || bounds.top >= log.bottom || $("side").querySelector(".artifact"))
           throw Error("Preview outside the visible conversation");
-        card.querySelector(".artifact-bar button").click();
+        card.querySelector('.artifact-bar [data-mode="raw"]').click();
         if (!card.querySelector("pre") || card.querySelector("iframe")) throw Error("Code toggle failed");
         const [, demo, image, sound] = document.querySelectorAll("#chat #log .agent .artifact");
         let clicked = false;
@@ -83,7 +83,8 @@ DRIVER = """
           if (event.source === demo.querySelector("iframe")?.contentWindow && event.data === "clicked") clicked = true;
         }
         addEventListener("message", onDemo);
-        for (const example of [demo, image, sound]) example.querySelector(".artifact-bar button").click();
+        for (const example of [demo, image, sound])
+          (example.querySelector('.artifact-bar [data-mode="preview"]') || example.querySelector(".artifact-bar button")).click();
         await wait(() => clicked && image.querySelector("img")?.naturalWidth && sound.querySelector("audio")?.duration === 1,
           "Inline demo, image or audio failed");
         removeEventListener("message", onDemo);

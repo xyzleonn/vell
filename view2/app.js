@@ -737,8 +737,9 @@ function drawChips() {
   const list = files.get(model.selected) || [];
   $("chips").hidden = !list.length;
   $("chips").replaceChildren(...list.map(file => {
-    const remove = el("button", { type: "button", textContent: file.name, ariaLabel: `Remove ${file.name}`,
-    onclick: () => { files.set(model.selected, list.filter(other => other !== file)); drawChips(); $("input").focus(); } }, svg("close"));
+    const remove = el("button", { type: "button", ariaLabel: `Remove ${file.name}`, title: file.name,
+    onclick: () => { files.set(model.selected, list.filter(other => other !== file)); drawChips(); $("input").focus(); } },
+      el("span", { className: "chip-name", textContent: file.name }), svg("close"));
     return file.image ? el("span", {}, imageButton(file.image.data_url, file.name), remove) : remove;
   }));
 }
@@ -1197,6 +1198,7 @@ function drawState() {
     else if (!$("points").hidden) drawPoints();
     else if (!$("ctx").hidden) drawContext();
     else if (!$("board").hidden) drawBoard();
+    else if (!$("swarm").hidden) drawSwarm();
     else if (!$("review").hidden) syncReviewTrees();
   }
   $("serve-go").textContent = item.preview_running ? "Stop" : "Run";

@@ -32,7 +32,7 @@ setTimeout(async () => {
     showPanel(null);
     const card = artifactCard("wide.svg", '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="200"></svg>');
     $("log").append(card);
-    card.querySelector("button").click();
+    card.querySelector('[data-mode="preview"]').click();
     await wait(() => card.querySelector("img")?.naturalWidth, "svg");
     const rect = card.querySelector("img").getBoundingClientRect();
     if (Math.abs(rect.width / rect.height - 6) > .1) throw Error("aspect");
