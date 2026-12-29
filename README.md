@@ -1,26 +1,40 @@
 <h1 align="center">
-  <img src="assets/vell-hero.svg" width="100%" alt="Vell, a desktop workspace for coding with agents">
+  <img src="assets/vell-night.webp" width="100%" alt="Vell">
 </h1>
 
 <p align="center">
-  Keep conversations, diffs, a terminal and a browser beside your code.
+  <strong>A desktop workspace for coding with agents on macOS and Linux.</strong><br>
+  Ask a question, inspect the diff and run your tests alongside the conversation.
 </p>
 
 <p align="center">
-  <a href="#macos">macOS</a> · <a href="#linux">Linux</a> · <a href="#first-project">First project</a> · <a href="#usage">Usage</a> · <a href="#beta">Beta</a> · <a href="#development">Development</a>
+  <a href="#macos">Build for macOS</a> · <a href="#linux">Build for Linux</a> · <a href="#first-project">First project</a> · <a href="#interactive-previews">Previews</a> · <a href="#usage">Usage</a> · <a href="#development">Development</a>
 </p>
 
-> Vell is in beta. Read [what that means for you](#beta) before you rely on it.
+> **[Source-only beta](#beta)** · Requires Apple Silicon or Linux. Bring your own agent CLI or API credentials.
 
 ![Vell on macOS with the command palette open over the Atlas sample project](assets/vell-search.png)
 
 ## First project
 
-Open a folder and select a provider below the composer. Vell can use installed agents such as Codex and Claude Code. Sign in through the provider’s CLI first, or configure an API binding in **Settings → Providers**. The app build does not install agents or include credentials.
+![Ask an agent, review the diff and run tests](assets/vell-workflow.svg)
 
-For **Grok Build**, install the [Grok CLI](https://docs.grok.com/build/cli/headless-scripting) on your PATH and run `grok login`. If `grok` is absent, Vell uses the legacy `cursor-agent` CLI (`cursor-agent login`). Existing Cursor chats keep their provider selection. If the new CLI cannot load an old session, start a new session.
+1. **Open a folder.** Choose a local checkout, [import a GitHub repository](#import-from-github) or [connect over SSH](#ssh-workspaces).
+2. **Choose an agent** below the composer. Sign in through the agent’s CLI first, or configure an API binding in **Settings → Providers**. Vell supports Codex, Claude Code, Grok Build, OpenCode, Antigravity and Gemini CLI.
+3. **Start with a question.** Try “Where does this project validate input? Show me the relevant tests before changing anything.”
+4. **Check the result.** After an edit, open **Show changes** from search. Run tests in **Terminal** or open a local preview in **Browser**.
 
-Try asking the agent to explain how a feature works before making changes. When you’re ready to edit, open **Show changes** from search to review the diff. Use **Terminal** to run the project’s tests or **Browser** to inspect a local preview.
+<details>
+<summary>Connect Grok Build or continue a Cursor chat</summary>
+
+Install the [Grok CLI](https://docs.grok.com/build/cli/headless-scripting) on your PATH and run `grok login`. Select **Grok Build** to load the model list before your first message. To check which models your account can access, run `grok models`.
+
+If `grok` is absent, Vell uses the legacy `cursor-agent` CLI. Sign in with `cursor-agent login`. Existing Cursor chats keep their provider selection. If Grok cannot load an old session, start a new one.
+
+</details>
+
+<details>
+<summary>Keyboard shortcuts and panel navigation</summary>
 
 | Action | macOS | Linux |
 | --- | --- | --- |
@@ -39,9 +53,15 @@ Search works with the sidebar closed. Scroll or use ↑ and ↓ to browse, press
 
 In the side panel, use the down arrow beside Close to see all tools. With a tab focused, use ← and → to switch tools, Home for Changes or End for Checkpoints. Drag the divider or focus it and use ← and → to resize. In narrow windows the panel covers the chat until you close it.
 
+</details>
+
 ### Interactive previews
 
-Ask for a mockup in your own words, for example “Show me two interactive dashboard designs.” View2 supplies the bundled `vell-artifacts` skill to CLI and API chats. A preview request already selects this skill. The agent can return a self-contained HTML or SVG code block or link a project file such as `[Demo](demo.html)`. In a View2 reply, choose **Code** to inspect a page or **Preview** to run it. Inline CSS, JavaScript, Canvas and embedded assets work in an isolated frame. External scripts and project-relative resources are blocked. Use the browser panel for a multi-file site.
+> Show me two dashboard layouts and add a switch so I can compare them.
+
+Choose **Preview** in the reply to try the controls or **Code** to inspect the source. View2 automatically includes the `vell-artifacts` skill for preview requests in CLI and API chats.
+
+The agent can return a self-contained HTML or SVG block or link a project file such as `[Demo](demo.html)`. The isolated preview supports inline CSS, JavaScript, Canvas and embedded assets. It blocks external scripts and project-relative resources. Open multi-file sites in **Browser**.
 
 Click **Expand** for a window-sized view, **Reload** to read an edited file again, or **Save** to export a copy. Saved HTML and SVG can run outside Vell’s sandbox when opened elsewhere. Review unfamiliar code first.
 
@@ -60,7 +80,13 @@ Choose **Open SSH workspace** in search or the project menu to use a remote fold
 
 ## Import from GitHub
 
-Choose **Import from GitHub** on the start screen, in the project menu or in search. Vell lists the repositories your `gh` sign-in can see and clones the one you pick into `~/Projects`, then opens it. Connect once in **Settings → GitHub** with a token that has the `repo` and `read:org` scopes, or run `gh auth login`. `gh` keeps the token; Vell does not store it. An existing folder is opened only when it is already a clone of that repository, and is never overwritten.
+1. Run `gh auth login` or connect in **Settings → GitHub** with a token scoped to `repo` and `read:org`. The GitHub CLI stores the token.
+2. Choose **Import from GitHub** on the start screen, in the project menu or in search.
+3. Pick a repository. Vell clones it into `~/Projects` and opens it. Vell only reuses an existing folder if it already contains a clone of that repository. It never overwrites the folder.
+
+<p align="center">
+  <img src="assets/vell-github.png" width="640" alt="GitHub settings with the sample octocat account connected and Import a repository available">
+</p>
 
 ## Search and handoffs
 
@@ -72,7 +98,7 @@ Vell masks recognized credentials in prompts, saved chat drafts, context preview
 
 ## Usage
 
-<img src="assets/vell-usage.svg" width="100%" alt="Usage: tokens, models, projects, costs and limits">
+<img src="assets/vell-activity.svg" width="100%" alt="Token activity over 7 or 30 days, illustrated with sample data">
 
 Open **Usage** in the sidebar to see what Claude Code and Codex used over the last 7 or 30 days, counted from their logs on this computer.
 

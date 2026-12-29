@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 132" width="960" height="132" role="img" aria-labelledby="title">
+<title id="title">Token activity over seven or thirty days</title>
+<rect width="960" height="132" rx="14" fill="#201f1b"/>
+<circle cx="73" cy="66" r="31" fill="#faeacb"/>
+<circle cx="86" cy="57" r="29" fill="#201f1b"/>
+<path fill="#bcc49b" d="m82 52 3 9 9 3-9 3-3 9-3-9-9-3 9-3z"/>
+<text x="124" y="76" font-family="Helvetica,Arial,sans-serif" font-size="29" font-weight="bold" fill="#faeacb">7 or 30 days of tokens</text>
+<path stroke="#bcc49b" stroke-width="10" d="M486 104v-13m18 13V80m18 24V68m18 36V78m18 26V58m18 46V34m18 70V55m18 49V78m18 26V85m18 19V73m18 31V51m18 53V67m18 37V44m18 60V59m18 45V82m18 22V72m18 32V62m18 42V35m18 69V50m18 54V28m18 76V51m18 53V74m18 30V67m18 37V81m18 23V56"/>
+<path stroke="#faeacb" stroke-width="10" d="M576 50V34m216 17V35m36 13V28m72 44V56"/>
+</svg>
