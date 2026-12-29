@@ -483,7 +483,7 @@ $("palette-input").onkeydown = event => {
   if (step && results.length) { event.preventDefault(); at = (at + step + results.length) % results.length; drawResults(); }
   if (event.key === "Enter") { event.preventDefault(); choose(at); }
 };
-const sheets = ["branch-dialog", "project-memory", "prompts", "visual-review", "chapters", "settings", "usage", "issues", "pulls", "skills", "words", "look", "tasklist", "recap"];
+const sheets = ["github", "handoff", "branch-dialog", "project-memory", "prompts", "visual-review", "chapters", "settings", "usage", "issues", "pulls", "skills", "words", "look", "tasklist", "recap"];
 for (const id of ["palette", ...sheets]) $(id).onmousedown = event => { if (event.target === $(id) && outside($(id), event)) $(id).close(); };
 function outside(node, event) {
   const box = node.getBoundingClientRect();

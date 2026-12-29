@@ -440,7 +440,7 @@ details[open] > summary::before { transform: rotate(45deg); }
 }
 #tasks:not([open])::details-content { block-size: 0; }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-reduce-motion]) #tasks::details-content {
+  :root:not([data-still]) #tasks::details-content {
     transition: block-size .22s ease, content-visibility .22s ease;
     transition-behavior: allow-discrete;
   }
