@@ -983,7 +983,7 @@ svg.logo { fill: currentColor; stroke: none; fill-rule: evenodd; }
 #binding label :is(input, .select):not([type="checkbox"]) { width: 100%; color: var(--text); }
 #binding small { display: block; font-size: .75rem; color: var(--faint); }
 #binding .check { display: flex; align-items: flex-start; gap: var(--s5); }
-#binding .row { display: flex; justify-content: flex-end; gap: var(--s4); }
+#binding .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s4); }
 #keys { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin: 0; } #keys dt, #keys dd { margin: 0; padding: var(--s3) 0; border-bottom: 1px solid var(--line); font-size: .875rem; }
 
 /* Choices from the settings */

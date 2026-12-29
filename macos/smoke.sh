@@ -153,7 +153,10 @@ if (document.querySelector("#ptabs")) setTimeout(async () => {
   // Long names and large text in a small window: nothing may leave its box sideways.
   const fits = (name, node, width) => {
     node.style.width = width;
-    check(name + " fits its width", node.scrollWidth <= node.clientWidth + 1);
+    const { left } = node.getBoundingClientRect();
+    // scrollWidth leaves out what a right-aligned row pushes out on the left.
+    check(name + " fits its width", node.scrollWidth <= node.clientWidth + 1
+      && [...node.querySelectorAll("button")].every(b => !b.getClientRects().length || b.getBoundingClientRect().left >= left - 1));
     node.style.width = "";
   };
   const long = "/fixture/" + "abcdefghijklmnop".repeat(8);
@@ -167,7 +170,7 @@ if (document.querySelector("#ptabs")) setTimeout(async () => {
   }
   openSettings("providers");
   $("binding-add").open = true;
-  fits("provider form", $("binding"), "14rem");
+  fits("provider form", $("binding"), "11rem");
   $("binding-add").open = false;
   $("settings").close();
   for (const [tab, id] of [["notes", "notes-ask"], ["browser", "address"]]) {
