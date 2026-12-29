@@ -274,6 +274,15 @@ void bw_window(const char *action, size_t length) {
     if (ssh_backend) return;
     NSString *command = stringOf(action,length);
     if ([command isEqual:@"size"]) [window zoom:nil];
+    if ([command hasPrefix:@"noState "]) {
+        // Opened from the Finder or the Dock, the line in the terminal is seen by nobody.
+        NSAlert *alert = [NSAlert new];
+        alert.messageText = @"Vell cannot open its saved chats";
+        alert.informativeText = [NSString stringWithFormat:@"Close the other Vell window if there is one. Otherwise check that the disk has free space and that you can write to this folder:\n%@\n\nNothing was changed.",
+            [command substringFromIndex:8]];
+        [NSApp activateIgnoringOtherApps:YES];
+        [alert runModal];
+    }
     if ([command isEqual:@"move"] && dragStart && (NSEvent.pressedMouseButtons & 1)) {
         NSEvent *down = dragStart;
         dragStart = nil;

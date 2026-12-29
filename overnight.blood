@@ -697,11 +697,20 @@ priv fn run_overnight_cli(custom_state_dir: str) -> u8 needs {
     }
     settle_pass(dir, true)
     let file = std.path.join(dir, "workspace.json")
+    // Without this check a state that cannot be read looks like one without automations.
+    let content = std.sys.Fs.read_text(file) ?? ""
+    let first = try { std.json.decode<Saved>(content)? } catch {
+        std.json.Bad { .. } => {
+            if kind(file) == 0 { return 0 }
+            log_line("No automation ran: $file cannot be read.")
+            return 1
+        }
+    }
     let clock = read_headless_clock(dir)
     let step: u64 = 1000
     let ran: u64 = 0
     let failed: u64 = 0
-    let ids = [item.id.clone() for item in (std.json.decode<Saved>(std.sys.Fs.read_text(file) ?? "") ?? Saved {}).automations]
+    let ids = [item.id.clone() for item in first.automations]
 
     for id in ids {
         // As it is now: during the runs before this one the app may have changed, removed or started it.

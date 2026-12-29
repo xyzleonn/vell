@@ -36,6 +36,7 @@ pub fn main() -> u8 {
         let directory = state_path()
         if !prepare_state(directory) || Desktop.lock_state(std.bytes.of_str(directory)) == 0 {
             std.sys.Stdio.eprintln("Could not open the workspace state. Check its permissions or close the other Bloodline window.")
+            Desktop.window(std.bytes.of_str("noState $directory"))
             Desktop.shutdown()
             return 2
         }

@@ -181,6 +181,18 @@ class OvernightPassTest(unittest.TestCase):
             lock.close()
         return (first, once()) if again else first
 
+    def test_a_state_that_cannot_be_read_is_an_error_and_stays(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder, "workspace.json")
+            env = {"PATH": "/usr/bin:/bin", "HOME": folder}
+            command = [str(BINARY), "--run-overnight", folder]
+            self.assertEqual(subprocess.run(command, capture_output=True, env=env, timeout=60).returncode, 0)
+            state.write_text('{"automations":[{"id"')
+            run = subprocess.run(command, capture_output=True, text=True, env=env, timeout=60)
+            self.assertEqual(run.returncode, 1, run.stdout)
+            self.assertIn("cannot be read", run.stdout)
+            self.assertEqual(state.read_text(), '{"automations":[{"id"')
+
     def test_a_schedule_just_before_midnight_runs_in_the_next_pass(self):
         out, state = self.run_pass("2026-12-27 00:02", [{"schedule": "23:55", "last_day": "2026-12-25"}])
         self.assertIn("1 ran", out)

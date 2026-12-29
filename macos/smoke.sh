@@ -265,4 +265,11 @@ res=subprocess.run([exe,sys.argv[3],root/'fixture'],timeout=15,check=True,stdout
     env=dict(env,BLOOD_WORKSPACE_SMOKE_QUIT='1'))
 print(res.stdout)
 assert b'QUIT_OK' in res.stdout
+# A state folder that cannot be written. Without a message the app would just not open.
+locked=root/'locked'
+locked.mkdir(mode=0o500)
+res=subprocess.run([exe,sys.argv[3]],timeout=15,stdout=subprocess.PIPE,
+    env=dict(env,BLOOD_WORKSPACE_STATE=str(locked),BLOOD_WORKSPACE_SMOKE_ALERT='1'))
+print(res.stdout)
+assert res.returncode==2 and b'cannot open its saved chats' in res.stdout and str(locked).encode() in res.stdout
 PY
