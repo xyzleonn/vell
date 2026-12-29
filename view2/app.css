@@ -190,7 +190,7 @@ svg.line[data-tint]:not([data-tint=""]) { color: var(--tint) !important; }
 #log { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable both-edges; padding: var(--s10) calc(var(--chat-inset) - var(--scrollbar)) var(--s16); outline: 0; }
 #log:focus-visible:not([data-mouse]) { box-shadow: inset 2px 0 var(--accent); }
 #log > * { max-width: var(--reading-width, 46rem); margin: 0 auto var(--s10); }
-#dock { flex: none; width: 100%; max-width: calc(var(--reading-width, 46rem) + 2 * var(--chat-inset)); margin: 0 auto; padding: 0 var(--chat-inset) var(--s4); position: relative; }
+#dock { --frame-width: 1px; flex: none; width: 100%; max-width: calc(var(--reading-width, 46rem) + 2 * var(--chat-inset)); margin: 0 auto; padding: 0 var(--chat-inset) var(--s4); position: relative; }
 /* A chat without messages is just the question and the box. */
 #hello { display: none; margin-bottom: var(--s10); text-align: center; overflow-wrap: anywhere; }
 #chat.fresh { justify-content: safe center; overflow-y: auto; }
