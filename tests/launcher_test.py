@@ -11,7 +11,7 @@ class Launcher(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name) / "Vell checkout"
+        self.root = Path(tmp.name).resolve() / "Vell checkout"
         self.root.mkdir()
         for name in ("run.sh", "install.sh"):
             shutil.copy(Path(__file__).resolve().parents[1] / name, self.root)

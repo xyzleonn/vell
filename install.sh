@@ -31,8 +31,9 @@ mkdir -p -- "$(dirname -- "$launcher")" "$applications"
 
 # Desktop Exec has its own quoting rules. The desktop entry also treats % as a field code.
 quoted_launcher=$(printf '%s' "$launcher" | sed 's/\\/\\\\\\\\/g; s/["`$]/\\\\&/g; s/%/%%/g')
-staged=$(mktemp --suffix=.desktop "$applications/.$id.XXXXXX")
-trap 'rm -f -- "$staged"' EXIT HUP INT TERM
+stage_dir=$(mktemp -d "$applications/.$id.XXXXXX")
+staged="$stage_dir/$id.desktop"
+trap 'rm -f -- "$staged"; rmdir "$stage_dir"' EXIT HUP INT TERM
 cat > "$staged" <<EOF
 [Desktop Entry]
 Type=Application
