@@ -18,7 +18,18 @@ Follow these idioms, traps, and verification rules whenever writing, refactoring
 - **Namespace hygiene**: When multiple files share one namespace, prefix private helpers by module (`lottie_...`, `look_...`, `acp_...`) to prevent symbol collisions.
 - **JSON & Structs**: Annotate persisted structs with `@derive(std.Json)` and default every new field for backward compatibility.
 
+## Design, Failures & Tests
+Adapted from [blood-patterns](https://github.com/juanpalopez/blood-patterns) (MIT). The names are in the 0.0.26 `std`; the compiler and `blood guide` win over this list.
+- **Pure core**: Keep parsing and rules in functions without `needs`. Prefer one enum with data over several booleans that must agree.
+- **Narrow `catch`**: Name the error variants you handle and pass the rest on with `_ => ?`. Turn an outside error into your own where it enters.
+- **Outside input** (agent output, web requests, files, terminal data): check size, count, and depth before allocating or recursing, and give each limit a name. Indexing and integer arithmetic trap, so use `get_view` and checked or saturating operations. Use `std.SecureMap` when an outsider picks the keys.
+- **Cleanup**: Leave early with `let .Some(x) = value else { ... }`. Write `defer` right after acquiring and `errdefer` for cleanup after a failure.
+- **Saving**: Write a temporary file and rename it over the old one, as `model.blood` does for the workspace state.
+- **Concurrency**: Use `par_map` for independent work and `scope(max_concurrency = N)` with a literal `N` for mixed tasks.
+- **Tests**: Use `std.sys.MemFs`, `Clock.Fixed`, `std.tasks.SimClock`, and `Stdio.Capture` instead of the real machine. Make one step of a fake fail and assert what is left behind. Give parsers and state machines a seeded property test.
+
 ## Performance Best Practices
+- Guard a proven hot path with `@budget(max_heap_allocs: 0)` on a private test wrapper, not on the hot function.
 - **Measure, don't guess**: Report CPU time, peak memory, and wall time across multiple runs (`blood profile`, `blood bench`).
 - Avoid redundant syscalls: resolve paths (`realpath` / `lstat`) once and pass the resolved path to helpers.
 - Prefer zero-allocation byte scanning (`s.byte(i)`) for case-insensitive search/filtering over allocating lowercased copies.
