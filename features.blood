@@ -99,7 +99,7 @@ priv fn notify_user(mut app: App, title: str, body: str) needs { Desktop, std.sy
         emit("activity", "", "$title · ${excerpt(body, 120)}")
         return
     }
-    let _started = spawn("notify:${app.notify_seq}", app.state_root, "log", alert_command("Vein", title, excerpt(body, 200)))
+    let _started = spawn("notify:${app.notify_seq}", app.state_root, "log", alert_command("Vell", title, excerpt(body, 200)))
 }
 
 /// macOS has no notify-send. The text travels as arguments, never as script.

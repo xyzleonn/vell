@@ -66,7 +66,7 @@ binary=${BLOOD_WORKSPACE_BINARY:-$root/build/blood-workspace}
 timeout 60s "$binary" "$scratch/view" "$scratch/a" "$scratch/b" | tee "$scratch/first.log"
 grep -qx VIEW2_OK "$scratch/first.log"
 grep -q 'message.oga' "$HOME/alerts"
-grep -q 'notify-send.*Vein' "$HOME/alerts"
+grep -q 'notify-send.*Vell' "$HOME/alerts"
 git -C "$scratch/a" for-each-ref refs/vein/checkpoints | grep -q 'refs/vein/checkpoints/'
 test "$(git -C "$scratch/a" log -1 --format=%s HEAD~1)" = "Keep drafts open"
 test "$(cat "$scratch/a/task.txt")" = alpha

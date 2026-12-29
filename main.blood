@@ -1003,7 +1003,7 @@ priv fn notify_change(mut app: App, index: u64, was_busy: bool, waiting: u64) ne
     let name = if project.title.is_empty() { project.root.clone() } else { project.title.clone() }
     if waiting == 0 && app.connections[index].approvals.len() > 0 {
         let question = if app.connections[index].approvals.get_view(0) is .Some(next) { next.view.title.clone() } else { "" }
-        notify_user(mut app, "Vein needs your approval", "$name\n$question")
+        notify_user(mut app, "Vell needs your approval", "$name\n$question")
     } else if was_busy && !app.saved.projects[index].running {
         if project.phase != "cancelled" {
             notify_user(mut app, if project.phase == "failed" { "Agent failed" } else { "Agent finished" }, name)

@@ -138,7 +138,7 @@ priv struct SnapshotData {
 // stash create writes a commit without pushing a stash or resetting the checkout.
 priv fn git_point(root: str) -> str needs { std.sys.Process } {
     let .Some(head) = capture(root, "git", ["rev-parse", "--verify", "HEAD"]) else { return "" }
-    let .Some(saved) = capture(root, "git", ["-c", "user.name=Vein", "-c", "user.email=vein@localhost", "stash", "create", "Vein before agent edits"]) else { return "" }
+    let .Some(saved) = capture(root, "git", ["-c", "user.name=Vell", "-c", "user.email=vell@localhost", "stash", "create", "Vell before agent edits"]) else { return "" }
     let oid = if saved.stdout.trim().is_empty() { head.stdout.trim() } else { saved.stdout.trim() }
     if oid.len() != 40 && oid.len() != 64 { return "" }
     if capture(root, "git", ["update-ref", "refs/vein/checkpoints/$oid", oid.clone()]).is_none() { return "" }
