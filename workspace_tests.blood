@@ -851,6 +851,23 @@ test "local GPU single-slot lock serializes local jobs without blocking cloud ch
     assert local_gpu_busy(saved, 1)
 }
 
+test "a briefing that cannot start says why" {
+    provide { Desktop, std.sys.Host } {
+        let root = temp_dir("/tmp")
+        let saved = Saved {
+            bindings: [ApiBinding { id: "llama", label: "llama.cpp", base_url: "http://127.0.0.1:8080/v1" }],
+            projects: [Project { root: "/a", id: "/a", provider: "api:llama", running: true }]
+        }
+        saved.assistant.provider = "api:llama"
+        saved.assistant.notify_desktop = false
+        let app = App { saved, connections: [Connection {}], state_file: std.path.join(root, "workspace.json"), state_root: root.clone() }
+        request_assistant_brief(mut app, "What is new?", "2026-12-29 10:00")
+        assert app.saved.alerts[0].summary.contains("busy with another turn")
+        assert app.assistant_triage_meta.is_empty()
+        std.sys.Fs.remove_tree(root)?
+    }
+}
+
 test "an idle chat dispatches at once while another chat in the same folder runs" {
     let saved = Saved {
         projects: [
