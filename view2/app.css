@@ -626,7 +626,7 @@ dialog::backdrop { background: var(--veil); }
 .rows small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .8125rem; color: var(--faint); }
 .sheet textarea { width: 100%; padding: var(--s4) var(--s5); border: var(--frame-width) solid var(--line); border-radius: var(--radius); background: var(--hover); resize: vertical; }
 #skills > .rows, #words > .rows { height: 60vh; }
-.word { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr) auto; gap: var(--s6); padding: var(--s3) var(--s5); border-radius: var(--radius); font-size: .875rem; }
+.word { display: grid; grid-template-columns: minmax(0, min(11rem, 40%)) minmax(0, 1fr) auto; gap: var(--s6); padding: var(--s3) var(--s5); border-radius: var(--radius); font-size: .875rem; }
 .word:hover { background: var(--hover); } .word > span:nth-child(2) { color: var(--muted); overflow-wrap: anywhere; }
 .word .label { white-space: normal; overflow-wrap: anywhere; } .word .only { height: 1.25rem; }
 #word-form { display: flex; flex-wrap: wrap; gap: var(--s3); } #word-form [name="say"] { width: 11rem; } #word-form [name="means"] { flex: 1 1 10rem; } #word-form button { height: 2rem; }
@@ -908,7 +908,7 @@ button:active:not(:disabled) { scale: .96; }
 #address input, #serve input { flex: 1; }
 #serve-log { flex: none; max-height: 5rem; overflow: auto; margin: var(--s3) var(--s4) 0; font-size: .75rem; color: var(--faint); white-space: pre-wrap; } #serve-log:empty { display: none; }
 #under .select.hot { color: var(--red); }
-#frame { flex: 1; min-height: 0; overflow: auto; margin-top: var(--s4); border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; }
+#frame { flex: 1; min-height: 0; overflow: hidden auto; margin-top: var(--s4); border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr); align-content: safe center; }
 #ctx { flex: 1; min-height: 0; overflow: auto; padding: var(--panel-padding); font-size: .875rem; }
 #ctx h3 { font-size: .9375rem; font-weight: 600; margin: var(--s8) 0 var(--s4); }
 #ctx h3:first-child { margin-top: 0; }
