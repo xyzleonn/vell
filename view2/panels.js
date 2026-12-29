@@ -295,8 +295,8 @@ $("commit").onsubmit = async event => {
   const message = $("commit-text").value.trim();
   if (!message) { $("commit-text").focus(); return; }
   if (busy(chat()) && !await ask({ title: "Commit now?", text: "The agent is still working. This commits what is there at this moment.", action: "Commit" })) return;
+  // The message stays until the engine reports the commit, so a failed one can be tried again.
   act("gitCommit", { message });
-  $("commit-text").value = "";
 };
 function setSplit(percent) {
   const value = Math.round(Math.min(75, Math.max(25, percent)));
@@ -671,6 +671,7 @@ window.receive = message => {
     }
     // Comes right before every state and belongs to it.
     case "inbox": inbox = data(); break;
+    case "committed": if ($("commit-text").value.trim() === message.data) $("commit-text").value = ""; break;
     case "contextPreview":
       if (here && !$("ctx").hidden) $("context-preview").textContent = message.data || "Empty prompt";
       break;

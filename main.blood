@@ -715,6 +715,7 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
             if git_commit_all(selected_dir(app), msg) {
                 let _ok = load_git_changes(mut app.saved.projects[index], "uncommitted")
                 request_git_badge(mut app)
+                emit("committed", chat_id(app.saved.projects[index]), msg.trim())
                 notice("Committed changes to Git.")
             } else {
                 notice("Git commit failed. Check the message and whether there are changes to commit.")
