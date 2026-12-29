@@ -410,17 +410,52 @@ function options(node, rows, value) {
   if (node.dataset.rows !== key) { node.dataset.rows = key; node.replaceChildren(...rows.map(([id, text]) => new Option(text, id))); }
   if (node.value !== value) node.value = value;
 }
+// agy encodes effort in the model ID, even when ACP has no separate effort control.
+function agyPicker(options, selected) {
+  const groups = new Map(), rows = [];
+  for (const option of options) {
+    const match = option.id.match(/^(.+)-(low|medium|high|xhigh|max)$/);
+    if (!match) { rows.push(option); continue; }
+    const [, base, level] = match;
+    if (!groups.has(base)) {
+      const label = option.label === option.id ? base : option.label.replace(/\s*\((low|medium|high|xhigh|max)\)$/i, "");
+      const group = { ...option, label, variants: new Map() };
+      groups.set(base, group);
+      rows.push(group);
+    }
+    const group = groups.get(base);
+    group.variants.set(level, option.id);
+    // Keep saved IDs. For a new selection prefer the provider default, then CLI order.
+    if (option.id === selected || (option.is_default && group.id !== selected)) group.id = option.id;
+    if (option.is_default) group.is_default = true;
+  }
+  return rows;
+}
 function drawPicker(item) {
-  const catalog = catalogs.get(item.provider)?.options || [];
+  const raw = catalogs.get(item.provider)?.options || [];
+  const selected = item.model || item.active_model;
+  const catalog = item.provider === "antigravity" ? agyPicker(raw, selected) : raw;
   options($("agent"), [...Object.entries(agents), ...(model.bindings || []).map(b => ["api:" + b.id, b.label])], item.provider);
   const rows = [["", item.active_model && !item.model ? `Default (${item.active_model})` : "Default"], ...catalog.map(o => [o.id, o.label])];
   if (item.model && !catalog.some(o => o.id === item.model)) rows.push([item.model, item.model]);
   rows.push(["*", "Other"]);
   if ($("custom-row").hidden) options($("model"), rows, item.model || "");
   const found = catalog.find(o => o.id === (item.model || item.active_model)) || (!item.model && catalog.find(o => o.is_default));
-  const levels = found?.efforts?.length ? found.efforts : efforts[item.provider] || [];
-  drawEffort(["", ...levels], item.effort || "");
-  $("effort-row").hidden = !can(item, "effort") || !levels.length;
+  if (found?.variants) {
+    const levels = efforts.antigravity.filter(level => found.variants.has(level));
+    drawEffort(levels, levels.find(level => found.variants.get(level) === found.id));
+    $("effort-row").hidden = levels.length < 2;
+  } else {
+    const levels = found?.efforts?.length ? found.efforts : efforts[item.provider] || [];
+    drawEffort(["", ...levels], item.effort || "");
+    $("effort-row").hidden = !can(item, "effort") || !levels.length || catalog.some(o => o.variants);
+  }
+  $("effort").onchange = () => {
+    sliding = false;
+    const effort = steps[Number($("effort").value)] || "";
+    const variant = found?.variants?.get(effort);
+    act("setModel", variant ? { model: variant, effort: "" } : { model: item.model, effort });
+  };
   $("effort-toggle").title = busy(item) ? "Effort can change when this turn is finished" : "Effort";
   if ($("effort-row").hidden) toggleEffort(false);
   drawMode(item, found);
@@ -431,7 +466,7 @@ function drawPicker(item) {
   $("picker-toggle").replaceChildren(parts.join(" · "));
   $("access").previousElementSibling?.classList.toggle("hot", item.access_mode === "full");
 }
-/* Effort: a slider over our own drawing. Every stop is one level, the first one leaves it to the agent. */
+/* Effort: a slider over our own drawing. An empty first stop leaves effort to the agent. */
 let steps = [""], sliding = false;
 const levelName = level => level ? level === "xhigh" ? "Extra high" : level[0].toUpperCase() + level.slice(1) : "Default";
 function drawEffort(levels, value) {
@@ -878,7 +913,6 @@ $("custom").onkeydown = event => {
   $("model").previousElementSibling.focus();
 };
 $("effort").oninput = () => { sliding = true; paintEffort(); };
-$("effort").onchange = () => { sliding = false; act("setModel", { model: chat().model, effort: steps[Number($("effort").value)] || "" }); };
 $("access").onchange = event => act("accessMode", { mode: event.target.value });
 $("meter").onclick = () => openMeter();
 $("meter-compact").onclick = () => act("compact");

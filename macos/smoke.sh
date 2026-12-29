@@ -59,6 +59,25 @@ setTimeout(() => {
     dialog.close();
     const shortcut = (key, modifiers) => document.body.dispatchEvent(
       new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...modifiers }));
+    const previous = catalogs.get("antigravity");
+    catalogs.set("antigravity", { options: [
+      { id: "neon-high", label: "Neon (High)" },
+      { id: "neon-low", label: "Neon (Low)" },
+      { id: "orchestrator", label: "Orchestrator (Carbon)" }
+    ] });
+    const agy = { ...chat(), provider: "antigravity", model: "neon-low", capabilities: { effort: false } };
+    drawPicker(agy);
+    controls = controls && $("model").options.length === 4 && $("model").selectedOptions[0].text === "Neon"
+      && !$("effort-row").hidden && steps.join() === "low,high" && $("effort-name").value === "Low";
+    $("effort").value = 1;
+    $("effort").dispatchEvent(new Event("input"));
+    controls = controls && $("effort-name").value === "High";
+    sliding = false;
+    drawPicker({ ...agy, model: "orchestrator" });
+    controls = controls && $("effort-row").hidden;
+    if (previous) catalogs.set("antigravity", previous);
+    else catalogs.delete("antigravity");
+    drawPicker(chat());
     shortcut("m", { metaKey: true });
     controls = controls && $("picker").hidden && $("picker-toggle").title.includes("⌃ M");
     shortcut("m", { ctrlKey: true });
