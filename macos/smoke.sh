@@ -150,6 +150,38 @@ if (document.querySelector("#ptabs")) setTimeout(async () => {
   check("removed checkpoints disappear", !$("points").querySelector("button"));
   showPanel(null);
 
+  // Long names and large text in a small window: nothing may leave its box sideways.
+  const fits = (name, node, width) => {
+    node.style.width = width;
+    check(name + " fits its width", node.scrollWidth <= node.clientWidth + 1);
+    node.style.width = "";
+  };
+  const long = "/fixture/" + "abcdefghijklmnop".repeat(8);
+  for (const [id, text] of [["handoff", "handoff-from"], ["project-memory", "memory-note"]]) {
+    const words = $(text).textContent;
+    $(text).textContent = long;
+    $(id).showModal();
+    fits(id, $(id), "20rem");
+    $(id).close();
+    $(text).textContent = words;
+  }
+  openSettings("providers");
+  $("binding-add").open = true;
+  fits("provider form", $("binding"), "14rem");
+  $("binding-add").open = false;
+  $("settings").close();
+  for (const [tab, id] of [["notes", "notes-ask"], ["browser", "address"]]) {
+    showPanel(tab);
+    fits(id, $(id), "12rem");
+  }
+  showPanel(null);
+  $("palette").style.maxHeight = "12rem";
+  openPalette();
+  check("command list scrolls inside a short window", $("palette").scrollHeight <= $("palette").clientHeight + 1);
+  $("palette").close();
+  $("palette").style.maxHeight = "";
+  check("a long project name ends in an ellipsis", getComputedStyle($("crumb").querySelector("span") || $("crumb")).textOverflow === "ellipsis");
+
   // Cache writes affect the price but do not add physical tokens to the log.
   const row = { project: "fixture", agent: "claude", model: "fixture", input: 1000, cached: 0, output: 0, extra: 250 };
   drawUsage({ days: 7, accounts: [], figures: [], agents: [], bars: [{label:"Today", parts:[], rows:[row]}],

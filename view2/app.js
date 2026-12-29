@@ -1050,7 +1050,7 @@ function drawState() {
   $("title").textContent = nameOf(item);
   drawHabit();
   drawLearn();
-  $("crumb").replaceChildren(lookOf(item), projectName(item));
+  $("crumb").replaceChildren(lookOf(item), el("span", { textContent: projectName(item) }));
   drawUnder(item);
   $("hello-project").textContent = projectName(item);
   $("hello-project").title = "Choose another project · " + projectName(item);
