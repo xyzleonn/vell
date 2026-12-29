@@ -101,7 +101,7 @@ priv fn dictionary_catalog() -> Vec<DictEntry> {
     items.push(DictEntry { term: "Idempotent", category: "Code", replaces: "safe to repeat, run twice, no duplicate bug", desc: "Running the operation once or ten times produces the exact same final state with no duplicate side effects.", example: "Make the installer script idempotent so re-running it is safe." })
     items.push(DictEntry { term: "Decoupled", category: "Code", replaces: "separate, independent, clean structure, not tangled", desc: "Minimizes direct dependencies between modules so each part can change, build, and test independently.", example: "Keep the search engine decoupled from the UI rendering layer." })
     items.push(DictEntry { term: "Composable", category: "Code", replaces: "reusable, mix and match, building blocks, flexible", desc: "Small, well-typed primitives that combine cleanly into higher-level behavior without special cases.", example: "Design the animation helpers as composable pure functions." })
-    items.push(DictEntry { term: "Idiomatic", category: "Code", replaces: "proper, native style, fits the language, clean", desc: "Uses the language's own conventions, ownership model, and standard library instead of fighting it.", example: "Rewrite this module in idiomatic Blood 0.0.23 with zero lint findings." })
+    items.push(DictEntry { term: "Idiomatic", category: "Code", replaces: "proper, native style, fits the language, clean", desc: "Uses the language's own conventions, ownership model, and standard library instead of fighting it.", example: "Rewrite this module in idiomatic Blood 0.0.26 with zero lint findings." })
     items.push(DictEntry { term: "Minimal diff", category: "Code", replaces: "small change, don't break things, surgical fix, touch less", desc: "Solves the exact problem with the fewest lines changed, avoiding unrelated refactors or churn.", example: "Fix the layout overflow with a minimal diff to the CSS flex rules." })
     items.push(DictEntry { term: "Zero-allocation", category: "Code", replaces: "fast memory, no garbage, low ram, super light", desc: "Operates on borrowed views, slices, or fixed buffers on the hot path instead of allocating heap memory.", example: "Use a zero-allocation byte scan for case-insensitive matching." })
     items.push(DictEntry { term: "Incremental", category: "Code", replaces: "update only changed, partial, fast updates, live", desc: "Sends or recomputes only the delta that changed instead of rebuilding or re-rendering the entire state.", example: "Stream incremental text chunks instead of re-sending the full snapshot." })
@@ -224,14 +224,8 @@ priv fn search_dictionary(query: DictQuery) -> Vec<DictEntry> {
     for item in all {
         let s = score_entry(item, query, tokens)
         if s > 0 {
-            let scored = DictEntry {
-                term: item.term,
-                category: item.category,
-                replaces: item.replaces,
-                desc: item.desc,
-                example: item.example,
-                score: s
-            }
+            let scored = item.clone()
+            scored.score = s
             matches.push(scored)
         }
     }

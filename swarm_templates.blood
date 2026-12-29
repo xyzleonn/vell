@@ -106,15 +106,9 @@ priv fn swarm_template_catalog(project_root: str) -> SwarmCatalog needs { std.sy
                 installed.push(s.clone())
             }
         }
-        templates.push(SwarmTemplate {
-            id: item.id,
-            role: item.role,
-            provider: item.provider,
-            skills: item.skills,
-            installed_skills: installed,
-            summary: item.summary,
-            prompt: item.prompt
-        })
+        let template = item.clone()
+        template.installed_skills = installed
+        templates.push(template)
     }
     let squads: Vec<SwarmSquad> = [
         SwarmSquad {

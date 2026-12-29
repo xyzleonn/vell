@@ -1,9 +1,9 @@
 ---
 name: blood-coding
-description: Idiomatic Blood 0.0.23 programming, ownership/borrowing rules, error handling, FFI design, and toolchain verification (blood check, lint, test, build, map, profile). Use for any normal coding task in a Blood project.
+description: Idiomatic Blood 0.0.26 programming, ownership/borrowing rules, error handling, FFI design, and toolchain verification (blood check, lint, test, build, map, profile). Use for any normal coding task in a Blood project.
 ---
 
-# Blood 0.0.23 Coding Guide
+# Blood 0.0.26 Coding Guide
 
 Follow these idioms, traps, and verification rules whenever writing, refactoring, or debugging `.blood` files.
 

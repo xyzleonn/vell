@@ -84,7 +84,7 @@ Costs are estimates, not bills. Vell ships no price list and excludes subscripti
 
 ## macOS
 
-Vell uses AppKit and WKWebView on Apple Silicon. You’ll need Xcode Command Line Tools, Homebrew and [Blood 0.0.23 for macOS arm64](https://github.com/anomalyco/blood/releases/tag/v0.0.23). Extract the compiler outside the checkout and put its executable on your PATH.
+Vell uses AppKit and WKWebView on Apple Silicon. You’ll need Xcode Command Line Tools, Homebrew and [Blood 0.0.26 for macOS arm64](https://github.com/anomalyco/blood/releases/tag/v0.0.26). Extract the compiler outside the checkout and put its executable on your PATH.
 
 ```sh
 git clone https://github.com/xyzleonn/vell.git
@@ -122,7 +122,7 @@ Click the microphone in a chat and grant microphone access when macOS asks. Clic
 
 ## Linux
 
-Install Blood 0.0.23, Git, Clang, pkg-config and the development packages for GTK 3, WebKitGTK 4.1, libsoup 3 and JSON-GLib. From the repository root, run the following commands.
+Install Blood 0.0.26, Git, Clang, pkg-config and the development packages for GTK 3, WebKitGTK 4.1, libsoup 3 and JSON-GLib. From the repository root, run the following commands.
 
 ```sh
 ./build.sh
@@ -147,7 +147,7 @@ Vell keeps its state in `~/.local/state/blood-workspace-2` by default. Older Vie
 
 The [Blood entry point](main.blood) dispatches events from the [View2 interface](view2/). The [shared host](host.c) handles processes and files. [AppKit](macos/desktop.inc) and GTK provide the platform windows. The [remote server](web.c) serves the companion client.
 
-Run these checks from the repository root with Blood 0.0.23 and Node.js on PATH.
+Run these checks from the repository root with Blood 0.0.26 and Node.js on PATH.
 
 ```sh
 blood pkg fetch

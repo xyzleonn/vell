@@ -10,7 +10,12 @@ esac
 dest=${DESTDIR:-$HOME/Applications}
 if [ -e "$dest/$name.app" ]; then echo "$name already installed"; exit 1; fi
 export BLOOD_CC="$PWD/macos/cc"
-blood=${BLOOD:-$HOME/.blood/toolchains/bloodline-0.0.23/blood}
+version=$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' package.blood)
+blood=${BLOOD:-$HOME/.blood/toolchains/bloodline-$version/blood}
+if ! command -v "$blood" >/dev/null; then
+    echo "Blood $version is missing. Download it from https://github.com/anomalyco/blood/releases/tag/v$version and extract it into ~/.blood/toolchains/bloodline-$version, or set BLOOD to its executable." >&2
+    exit 1
+fi
 mkdir -p build
 "$blood" pkg fetch
 "$blood" build workbench.main --release -o build/blood-workspace
