@@ -354,6 +354,17 @@ priv fn keeps_lead(app: App, provider: str) -> bool {
     false
 }
 
+// Load only the shipped instructions, never an identically named checkout skill.
+priv fn bundled_artifact_skill(install: str) -> str needs { std.sys.Fs } {
+    if !install.is_empty() {
+        let doc = local_skill_text([provider_skill_root(install, "codex")], "vell-artifacts")
+        if skill_name(doc) == "vell-artifacts" {
+            return "<vell-artifacts>\n$doc\n</vell-artifacts>\n"
+        }
+    }
+    "<vell-artifacts>For requested mockups and interactive previews use vell-artifacts directly. Return a complete self-contained html or svg fenced block with inline styles and scripts, or a relative Markdown link to a generated project media file up to 8 MiB. No external resources or desktop APIs.</vell-artifacts>\n"
+}
+
 /// A path such as /Users/me/notes.md is not a command.
 priv fn is_slash_command(text: str) -> bool {
     text.starts_with("/") && !(text.split(" ").get_cloned(0).unwrap_or("")[1..].contains("/"))
@@ -369,6 +380,7 @@ priv fn turn_lead(app: App, index: u64, text: str) -> TurnLead needs { std.sys.E
         let memory = app.saved.projects[home_index].memory.clone()
         if !memory.is_empty() { stable.push("<project-memory>\n$memory\n</project-memory>\n") }
     }
+    stable.push(app.artifact_skill)
     let seen: Option<str> = if keeps_lead(app, provider) && (api || !fresh) { app.connections[index].lead_seen.clone() } else { .None }
     // Agentic API chats keep their history locally without a CLI session ID.
     let teach = fresh && !(api && seen.is_some() && !app.connections[index].local_messages.is_empty())
@@ -390,7 +402,7 @@ priv fn session_context(app: App, index: u64) -> str needs { std.sys.Env, std.sy
     let has_soul = prof_opt.is_some() || !read_text_or_empty(global_soul_path(app.state_root)).trim().is_empty()
     let soul_block = if fresh || !app.connections[index].started {
         let soul = if has_soul { assemble_agent_prompt(app.state_root, app.saved.projects[index].root, home, prof_opt, true) } else { "" }
-        "$soul${docs_block(home, app.saved.projects[index].design, true)}${skill_note(app.saved.prefs.ask_skills)}"
+        "$soul${docs_block(home, app.saved.projects[index].design, true)}${skill_note(app.saved.prefs.ask_skills, !app.artifact_skill.is_empty())}"
     } else { "" }
     move soul_block
 }

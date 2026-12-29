@@ -214,7 +214,7 @@ function webAddress(text) {
 }
 function syncFrame() {
   let rect = "";
-  if (!$("rpanel").hidden && !$("browser").hidden && !document.querySelector("dialog[open], .menu:popover-open")) {
+  if (!$("rpanel").hidden && !$("browser").hidden && !document.querySelector("dialog[open], .menu:popover-open, .artifact.expanded")) {
     const box = $("frame").getBoundingClientRect();
     rect = [box.left, box.top, box.width, box.height].map(Math.round).join(",");
   }
@@ -659,6 +659,7 @@ let remoteText = "";
 window.receive = message => {
   const here = message.key === model.selected, data = () => JSON.parse(message.data);
   switch (message.kind) {
+    case "artifactData": case "artifactError": receiveArtifact(message); break;
     case "remote": {
       const status = data();
       $("remote-enable").checked = status.on;

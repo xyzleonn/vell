@@ -413,6 +413,31 @@ async function smoke() {
   type("");
   const remoteImage = inline(el("p"), "![External](https://example.org/test.png)");
   check(!remoteImage.querySelector("img, button"), "External image became active");
+  const artifact = el("div", { className: "agent" });
+  $("log").insertBefore(artifact, $("busy"));
+  const demo = '```html\n<button onclick="parent.postMessage(42, &quot;*&quot;)">Run</button><script>document.querySelector("button").click()</script>';
+  markdown(artifact, demo, true);
+  check(!artifact.querySelector(".artifact"), "Partial code ran as an artifact");
+  markdown(artifact, demo + "\n```", true);
+  check(!artifact.querySelector("iframe"), "Preview started without a click");
+  const rect = artifact.querySelector("iframe").getBoundingClientRect();
+  const logBounds = $("log").getBoundingClientRect();
+  check(rect.width > 0 && rect.left >= logBounds.left - 1 && rect.right <= logBounds.right + 1 &&
+    !$("side").querySelector(".artifact"), "Mockup appeared outside the chat");
+  let interacted = false;
+  function onPreview(e) {
+    if (e.source === artifact.querySelector("iframe")?.contentWindow && e.origin === "null" && e.data === 42) interacted = true;
+  }
+  window.addEventListener("message", onPreview);
+  artifact.querySelector(".artifact-bar button").click();
+  await wait(() => interacted, "HTML sandbox did not run");
+  window.removeEventListener("message", onPreview);
+  artifact.querySelector(".artifact-bar button").click();
+  check(artifact.querySelector("pre") && !artifact.querySelector("iframe"), "Code did not stop the preview");
+  markdown(artifact, "![Preview](preview.png)", true);
+  artifact.querySelector(".artifact-bar button").click();
+  await wait(() => artifact.querySelector("img")?.naturalWidth, "Inline image did not load");
+  artifact.remove();
   const sample = inline(el("p"), "![Preview](preview.png)");
   sample.querySelector("button").click();
   await wait(() => $("file-image").querySelector("img")?.naturalWidth, "Project image did not load");

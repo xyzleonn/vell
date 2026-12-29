@@ -6,7 +6,7 @@
 #include "../web.h"
 
 static void sink(const char *json, size_t length) {
-    static const char *const hidden[] = {"terminal", "terminalReady", "terminalExit"};
+    static const char *const hidden[] = {"terminal", "terminalReady", "terminalExit", "artifactData", "artifactError"};
     for (size_t i = 0; i < G_N_ELEMENTS(hidden); ++i) {
         g_autofree char *secret = g_strdup_printf("{\"kind\":\"%s\",\"key\":\"p\",\"data\":\"secret\"}", hidden[i]);
         web_broadcast(secret, strlen(secret));

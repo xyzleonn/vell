@@ -1,5 +1,7 @@
 """Run six composer turns against a disposable loopback API, with no live credentials."""
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import base64
+import wave
 import json
 import os
 from pathlib import Path
@@ -28,6 +30,8 @@ class Provider(BaseHTTPRequestHandler):
             self.respond(('data: ' + json.dumps(chunk) + '\n\ndata: [DONE]\n\n').encode(), stream=True)
             return
         text = '' if len(requests) == 3 else 'Fixture answer'
+        if len(requests) == 1:
+            text = '```html\n<button onclick="this.textContent=42">Count</button>\n```\n\n[Demo](demo.html) ![Image](test.png) [Sound](test.wav)'
         body = json.dumps({'choices': [{'message': {'role': 'assistant', 'content': text}}],
                            'usage': {'prompt_tokens': 123, 'completion_tokens': 4}}).encode()
         # A truncated HTTP response must fail even if it delivered text.
@@ -58,9 +62,32 @@ DRIVER = """
     act("provider", {data:"api:fixture"});
     await wait(() => chat().provider === "api:fixture", "provider unchanged");
     for (let n = 1; n <= 4; n++) {
-      setInput("Fixture turn " + n);
+      setInput(n === 1 ? "Mach mir ein interaktives Mockup mit einem Zähler." : "Fixture turn " + n);
       submit();
       await wait(() => chat().timeline.length >= n && !busy(chat()), "turn " + n);
+      if (n === 1) {
+        const card = document.querySelector("#log .agent .artifact");
+        if (!card || card.querySelector("iframe")) throw Error("Expected an idle mockup card");
+        card.querySelector(".artifact-bar button").click();
+        await wait(() => card.querySelector("iframe"), "mockup did not open");
+        const log = $("log").getBoundingClientRect();
+        const bounds = card.querySelector("iframe").getBoundingClientRect();
+        if (!bounds.width || bounds.left < log.left - 1 || bounds.right > log.right + 1 ||
+            bounds.bottom <= log.top || bounds.top >= log.bottom || $("side").querySelector(".artifact"))
+          throw Error("Preview outside the visible conversation");
+        card.querySelector(".artifact-bar button").click();
+        if (!card.querySelector("pre") || card.querySelector("iframe")) throw Error("Code toggle failed");
+        const [, demo, image, sound] = document.querySelectorAll("#chat #log .agent .artifact");
+        let clicked = false;
+        function onDemo(event) {
+          if (event.source === demo.querySelector("iframe")?.contentWindow && event.data === "clicked") clicked = true;
+        }
+        addEventListener("message", onDemo);
+        for (const example of [demo, image, sound]) example.querySelector(".artifact-bar button").click();
+        await wait(() => clicked && image.querySelector("img")?.naturalWidth && sound.querySelector("audio")?.duration === 1,
+          "Inline demo, image or audio failed");
+        removeEventListener("message", onDemo);
+      }
     }
     const limit = chat().stats.context_limit;
     send("saveBinding", {id:"second", label:"Second", base_url:"http://127.0.0.1:PORT",
@@ -87,6 +114,16 @@ def main(app):
         root = Path(tmp)
         project = root / 'fixture project'
         project.mkdir()
+        (project / "demo.html").write_text("""<button onclick="parent.postMessage('clicked','*')">Run</button>
+<script>
+try { parent.document.body; } catch {
+  if (origin === "null") document.querySelector("button").click();
+}
+</script>""")
+        (project / "test.png").write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+        with wave.open(str(project / "test.wav"), "wb") as w:
+            w.setparams((1, 2, 8000, 0, "NONE", ""))
+            w.writeframes(bytes(16000))
         view = root / 'view2'
         shutil.copytree(app / 'Contents/Resources/view2', view)
         with (view / 'tools.js').open('a') as js:
@@ -103,6 +140,8 @@ def main(app):
         prompts = [request['messages'][-1]['content'] for request in server.requests[:4]]
         print('New user message bytes:', [len(p.encode()) for p in prompts])
         assert any(m['content'] == 'Streamed answer' for m in server.requests[2]['messages'])
+        skill = (app / 'Contents/Resources/.agents/skills/vell-artifacts/SKILL.md').read_text()
+        assert skill in prompts[0] and skill not in prompts[1]
         assert '[learn:' in prompts[0]
         assert prompts[1:3] == ['Fixture turn 2', 'Fixture turn 3']
         assert prompts[3].endswith('Fixture turn 3\n\nFixture turn 4'), 'the unanswered question joins the next one'

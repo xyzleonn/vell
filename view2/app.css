@@ -1132,3 +1132,19 @@ svg.logo { fill: currentColor; stroke: none; fill-rule: evenodd; }
   #settings-body h3 { overflow-wrap: anywhere; }
   #brand { display: none; }
 }
+
+/* Generated files and self-contained examples in agent replies. */
+.artifact { display: block; min-width: 0; margin: var(--s5) 0; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--raised); }
+.artifact-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); padding: var(--s3) var(--s4); font-size: .8125rem; }
+.artifact-bar strong { flex: 1; min-width: 5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifact-bar button { padding: var(--s3) var(--s4); border-radius: var(--radius); }
+.artifact-bar button:hover { background: var(--pop); }
+.artifact-stage { display: block; white-space: normal; overflow: auto; max-height: 60vh; }
+.artifact-stage .code { border: 0; border-radius: 0; }
+.artifact-stage :is(iframe,video,img,audio) { display: block; width: 100%; max-height: 60vh; object-fit: contain; border: 0; }
+.artifact-stage iframe { height: min(60vh, 32rem); background: white; }
+.artifact.expanded { position: fixed; inset: 0; margin: 0; border-radius: 0; z-index: 100; display: flex; flex-direction: column; box-shadow: 0 0 0 100vmax var(--veil); }
+.artifact.expanded .artifact-stage { flex: 1; max-height: none; }
+.artifact.expanded :is(iframe,video,img) { height: 100%; max-height: none; }
+.artifact-stage .artifact-zoom { display: block; width: 100%; padding: 0; cursor: zoom-in; }
+.artifact-stage .artifact-zoom.actual, .artifact-stage .artifact-zoom.actual img { width: auto; height: auto; max-width: none; max-height: none; cursor: zoom-out; }

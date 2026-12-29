@@ -66,7 +66,8 @@ priv fn habit_action(mut app: App, index: u64, op: str, data: str, request: std.
 }
 
 /// Added to what a new session reads.
-priv fn skill_note(on: bool) -> str {
+priv fn skill_note(on: bool, artifacts: bool) -> str {
     if !on { return "" }
-    "<bloodline-skills-first>\nBefore you start or plan a task, check which of your skills fit it. If one would clearly help and the user did not ask for it, name it in one sentence and ask whether to use it, then wait. In a plan, list the skills you would use. Do not ask for small questions, or again after a no.\n</bloodline-skills-first>\n\n"
+    let preview = if artifacts { " Requests to create or revise a mockup, interactive demo or media preview already request vell-artifacts. Use it without asking again." } else { "" }
+    "<bloodline-skills-first>\nBefore you start or plan a task, check which of your skills fit it. If one would clearly help and the user did not ask for it, name it in one sentence and ask whether to use it, then wait.$preview In a plan, list the skills you would use. Do not ask for small questions, or again after a no.\n</bloodline-skills-first>\n\n"
 }

@@ -663,6 +663,20 @@ priv fn send_code(mut app: App, force: bool) needs { Desktop, std.sys.Fs } {
     emit_terminal("code", TerminalTarget { root: app.saved.selected.clone(), tab: app.code_path.clone() }, content)
 }
 
+priv fn artifact_mime(path: str) -> str {
+    let name = path.lower()
+    if name.ends_with(".html") || name.ends_with(".htm") { return "text/html" }
+    if name.ends_with(".svg") { return "image/svg+xml" }
+    if name.ends_with(".mp4") { return "video/mp4" }
+    if name.ends_with(".mov") { return "video/quicktime" }
+    if name.ends_with(".webm") { return "video/webm" }
+    if name.ends_with(".wav") { return "audio/wav" }
+    if name.ends_with(".mp3") { return "audio/mpeg" }
+    if name.ends_with(".m4a") { return "audio/mp4" }
+    if name.ends_with(".ogg") { return "audio/ogg" }
+    image_mime(path)
+}
+
 priv fn image_mime(path: str) -> str {
     let name = path.lower()
     if name.ends_with(".png") { return "image/png" }
@@ -683,22 +697,27 @@ priv fn workspace_file(mut app: App, index: u64, request: std.json.Cursor, save:
         return
     }
     if !save {
-        let mime = image_mime(path)
-        if !mime.is_empty() && (request.bool_or("preview", false) ?? false) {
+        let artifact = request.bool_or("artifact", false) ?? false
+        let mime = if artifact { artifact_mime(path) } else { image_mime(path) }
+        if artifact && (mime.is_empty() || property(request, "chat") != target.root) {
+            emit_terminal("artifactError", target, "Unsupported preview.")
+            return
+        }
+        if !mime.is_empty() && (artifact || (request.bool_or("preview", false) ?? false)) {
             let full = source_path(root, path)
             let stat = try { std.sys.Fs.stat(full)? } catch {
-                std.sys.IoError { .. } => { emit_terminal("fileError", target, "Image unavailable in this project."); return }
+                std.sys.IoError { .. } => { emit_terminal(if artifact { "artifactError" } else { "fileError" }, target, "File unavailable in this project."); return }
             }
             if stat.len > 0 && stat.len <= 8388608 {
                 let buffer = Vec.filled<u8>(4 * ((stat.len + 2) / 3) + 1, 0)
                 let size = Desktop.image_data(std.bytes.of_str(full), mut buffer.items.slice_mut(0, buffer.len()))
                 if size > 0 {
                     let encoded = std.text.from_utf8_slice(buffer.view_of()[0..size.to_u64()]) ?? ""
-                    emit_terminal("fileImage", target, "data:$mime;base64,$encoded")
+                    emit_terminal(if artifact { "artifactData" } else { "fileImage" }, target, "data:$mime;base64,$encoded")
                     return
                 }
             }
-            emit_terminal("fileError", target, "Cannot open image. Maximum size is 8 MiB.")
+            emit_terminal(if artifact { "artifactError" } else { "fileError" }, target, "Cannot open file. Maximum size is 8 MiB.")
             return
         }
         if read_source(root, path) is .Some(body) {

@@ -3,7 +3,13 @@
    button. It goes into the command list (panels.js) first. */
 
 const $ = id => document.getElementById(id);
-const send = (op, fields = {}) => window.webkit.messageHandlers.blood.postMessage({ op, ...fields });
+const send = (op, fields = {}) => {
+  const message = { op, ...fields };
+  if (window.webkit?.messageHandlers?.blood) return window.webkit.messageHandlers.blood.postMessage(message);
+  // WebKitGTK exposes the native handler only in the main frame's isolated world.
+  document.documentElement.setAttribute("data-vell-command", JSON.stringify(message));
+  document.dispatchEvent(new Event("vell-command"));
+};
 const agents = { codex: "Codex", claude: "Claude Code", opencode: "OpenCode", antigravity: "Antigravity", gemini: "Gemini CLI" };
 const efforts = { codex: ["low", "medium", "high", "xhigh"], claude: ["low", "medium", "high", "max"], antigravity: ["low", "medium", "high", "xhigh", "max"] };
 
@@ -263,7 +269,7 @@ function drawGroup(group, old) {
     node.ontoggle = () => { fill(); if (byHand()) { stuck = nearEnd(); $("latest").hidden = stuck; } };
     fill();
   } else if (old?.node !== node || old.text !== group.text) {
-    if (kind === "agent") markdown(node, group.text);
+    if (kind === "agent") markdown(node, group.text, true);
     else if (kind === "you") node.replaceChildren(el("div", { textContent: group.text }));
     else node.textContent = group.text;
   }

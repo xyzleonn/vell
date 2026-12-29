@@ -58,7 +58,7 @@ static WebKitWebView *shell_view, *preview_view;
 static WebKitWebView *parked;
 static bool agent_tab, halted;
 static unsigned browser_epoch;
-static char *shell_uri, *preview_address;
+static char *shell_uri, *preview_address, *artifact_uri;
 static guint preview_retry;
 static unsigned preview_attempts;
 static bool preview_load_failed;
@@ -161,7 +161,30 @@ static void capture_viewport(void);
 static void browser_message(WebKitUserContentManager *manager, WebKitJavascriptResult *result, gpointer unused) {
     (void)manager;
     (void)unused;
-    char *json = jsc_value_to_json(webkit_javascript_result_get_js_value(result), 0);
+    JSCValue *message = webkit_javascript_result_get_js_value(result);
+    g_autoptr(JSCValue) op = jsc_value_object_get_property(message, "op");
+    g_autofree char *operation = jsc_value_to_string(op);
+    if (!strcmp(operation, "saveArtifact")) {
+        g_autoptr(JSCValue) name = jsc_value_object_get_property(message, "name");
+        g_autoptr(JSCValue) data = jsc_value_object_get_property(message, "data");
+        g_autofree char *filename = jsc_value_to_string(name);
+        g_autofree char *encoded = jsc_value_to_string(data);
+        if (!*filename || strchr(filename, '/') || strlen(encoded) > 12 * 1024 * 1024) return;
+        GtkFileChooserNative *panel = gtk_file_chooser_native_new("Save a copy", GTK_WINDOW(window),
+            GTK_FILE_CHOOSER_ACTION_SAVE, "_Save", "_Cancel");
+        gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(panel), filename);
+        gtk_file_chooser_set_do_overwrite_confirmation(GTK_FILE_CHOOSER(panel), TRUE);
+        if (gtk_native_dialog_run(GTK_NATIVE_DIALOG(panel)) == GTK_RESPONSE_ACCEPT) {
+            g_autofree char *path = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(panel));
+            gsize size = 0;
+            g_autofree guchar *bytes = g_base64_decode(encoded, &size);
+            if (!path || !g_file_set_contents(path, (const char *)bytes, size, NULL))
+                event("hostError", "", "Save failed.", 12);
+        }
+        g_object_unref(panel);
+        return;
+    }
+    char *json = jsc_value_to_json(message, 0);
     if (json && !strcmp(json, "{\"op\":\"captureViewport\"}")) {
         capture_viewport();
         g_free(json);
@@ -200,7 +223,7 @@ static gboolean navigation(WebKitWebView *view, WebKitPolicyDecision *decision, 
     }
     WebKitNavigationAction *action = webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(decision));
     const char *uri = webkit_uri_request_get_uri(webkit_navigation_action_get_request(action));
-    bool allowed = view == shell_view ? !g_strcmp0(uri, shell_uri) : browsable(uri);
+    bool allowed = view == shell_view ? (!g_strcmp0(uri, shell_uri) || (artifact_uri && !g_strcmp0(uri, artifact_uri))) : browsable(uri);
     if (type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION && allowed) return FALSE;
     webkit_policy_decision_ignore(decision);
     // There is one page, so a link that wants a new window opens in it.
@@ -312,7 +335,22 @@ int32_t bw_init(const char *directory, size_t length) {
     shell_view = WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW, "is-ephemeral", TRUE, NULL));
     WebKitUserContentManager *bridge = webkit_web_view_get_user_content_manager(shell_view);
     g_signal_connect(bridge, "script-message-received::blood", G_CALLBACK(browser_message), NULL);
-    webkit_user_content_manager_register_script_message_handler(bridge, "blood");
+    g_autofree char *runner = g_build_filename(base, "artifact.html", NULL);
+    if (g_file_test(runner, G_FILE_TEST_IS_REGULAR)) {
+        // Script messages on GTK carry no frame identity. Keep the handler out of
+        // the page world and relay DOM events in the top frame of the shell only.
+        artifact_uri = g_filename_to_uri(runner, NULL, NULL);
+        const char *allowed[] = { shell_uri, NULL };
+        webkit_user_content_manager_register_script_message_handler_in_world(bridge, "blood", "vell");
+        WebKitUserScript *relay = webkit_user_script_new_for_world(
+            "document.addEventListener('vell-command',()=>{const root=document.documentElement;"
+            "const s=root.getAttribute('data-vell-command');root.removeAttribute('data-vell-command');"
+            "if(s)window.webkit.messageHandlers.blood.postMessage(JSON.parse(s))})",
+            WEBKIT_USER_CONTENT_INJECT_TOP_FRAME, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START,
+            "vell", allowed, NULL);
+        webkit_user_content_manager_add_script(bridge, relay);
+        webkit_user_script_unref(relay);
+    } else webkit_user_content_manager_register_script_message_handler(bridge, "blood");
     webkit_settings_set_enable_developer_extras(webkit_web_view_get_settings(shell_view), FALSE);
     GdkRGBA black = {0.039, 0.039, 0.039, 1};
     webkit_web_view_set_background_color(shell_view, &black);

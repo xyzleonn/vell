@@ -1,0 +1,4 @@
+interface:
+  display_name: "Vell Artifacts"
+  short_description: "Build interactive mockups and previews in Vell chat"
+  default_prompt: "Use $vell-artifacts to create an interactive mockup in this chat."

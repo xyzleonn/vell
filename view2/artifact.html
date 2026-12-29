@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<script>
+// The host loads only this file, in an opaque sandbox with no desktop access.
+// Parse once as a new document so normal inline scripts and load events work.
+addEventListener("message", event => {
+  if (event.source !== parent || parent === window || typeof event.data !== "string") return;
+  const policy = document.querySelector("meta[http-equiv]").outerHTML;
+  document.open();
+  document.write("<!doctype html>" + policy + '<meta name="referrer" content="no-referrer">' + event.data);
+  document.close();
+}, { once: true });
+</script>

@@ -316,7 +316,7 @@ test "Blood animation builder computes easing/spring frames and emits Blood + CS
 
 test "bundled Blood agent skills have valid portable frontmatter" {
     provide { std.sys.Host } {
-        let names = ["blood-coding", "blood-animations", "blood-video-media", "blood-ui-accessibility"]
+        let names = ["blood-coding", "blood-animations", "blood-video-media", "blood-ui-accessibility", "vell-artifacts"]
         for name in names {
             let a_path = ".agents/skills/$name/SKILL.md"
             let c_path = ".claude/skills/$name/SKILL.md"
@@ -1581,6 +1581,23 @@ test "a prompt leaves out only what the conversation already holds" {
     let edited = trim_lead(next.seen, "new memory", "chat", "words")
     assert edited.stable == "new memory" && edited.rest == "words" && edited.held == "chat"
     assert trim_lead(.Some("memory"), "", "", "").stable.is_empty()
+}
+
+test "View2 shares the bundled artifact skill across CLI and API chats" {
+    provide { std.sys.Host } {
+        let doc = std.sys.Fs.read_text(".agents/skills/vell-artifacts/SKILL.md")?
+        assert doc == std.sys.Fs.read_text(".claude/skills/vell-artifacts/SKILL.md")?
+        let app = App { saved: Saved { projects: [Project { root: "/p" }], selected: "" }, connections: [Connection {}], state_file: "", state_root: "" }
+        assert !turn_context(app, 0, "Mockup").contains(doc)
+        app.artifact_skill = bundled_artifact_skill(".")
+        for provider in ["codex", "claude", "antigravity", "gemini", "opencode", "api:fixture"] {
+            app.saved.projects[0].provider = provider.clone()
+            assert turn_context(app, 0, "Mach mir ein Mockup").contains(doc)
+        }
+        assert skill_note(true, true).contains("vell-artifacts")
+        assert !skill_note(true, false).contains("vell-artifacts")
+        assert skill_note(false, true).is_empty()
+    }
 }
 
 test "project memory reaches each session once and again when it could be lost" {

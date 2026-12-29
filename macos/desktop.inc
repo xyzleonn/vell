@@ -71,7 +71,9 @@ static void update_header(void) {
     NSURL *url = action.request.URL;
     BOOL web = [@[@"http", @"https"] containsObject:url.scheme];
     BOOL allowed = view == shell ? [url isEqual:page] && action.targetFrame.mainFrame : web;
-    if (!allowed && web && action.navigationType == WKNavigationTypeLinkActivated)
+    if (view == shell && action.targetFrame && !action.targetFrame.mainFrame && action.sourceFrame.mainFrame)
+        allowed = [url isEqual:[page.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"artifact.html"]];
+    if (!allowed && web && action.sourceFrame.mainFrame && action.navigationType == WKNavigationTypeLinkActivated)
         [NSWorkspace.sharedWorkspace openURL:url];
     reply(allowed ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
@@ -87,6 +89,20 @@ static void update_header(void) {
     if (msg.webView != shell || !msg.frameInfo.mainFrame || ![shell.URL isEqual:page] ||
         ![msg.body isKindOfClass:NSDictionary.class]) return;
     NSString *op = msg.body[@"op"];
+    if ([op isEqual:@"saveArtifact"]) {
+        NSString *name = msg.body[@"name"], *encoded = msg.body[@"data"];
+        if (![name isKindOfClass:NSString.class] || ![encoded isKindOfClass:NSString.class] ||
+            !name.length || ![name.lastPathComponent isEqual:name] || encoded.length > 12 * 1024 * 1024) return;
+        NSData *bytes = [[NSData alloc] initWithBase64EncodedString:encoded options:0];
+        if (!bytes) return;
+        NSSavePanel *panel = NSSavePanel.savePanel;
+        panel.nameFieldStringValue = name;
+        [panel beginSheetModalForWindow:window completionHandler:^(NSModalResponse result) {
+            if (result == NSModalResponseOK && ![bytes writeToURL:panel.URL atomically:YES])
+                event("hostError", "", "Save failed.", 12);
+        }];
+        return;
+    }
     if ([op isEqual:@"captureViewport"]) { snapshot(NULL); return; }
     if ([@[@"voiceStart",@"voiceStop",@"voiceCancel"] containsObject:op]) {
         if ([NSBundle.mainBundle objectForInfoDictionaryKey:@"NSMicrophoneUsageDescription"]) dictation(op);
@@ -101,6 +117,7 @@ static void update_header(void) {
 }
 - (void)webView:(WKWebView *)view runJavaScriptConfirmPanelWithMessage:(NSString *)message
  initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(BOOL))reply {
+    if (view == shell && !frame.mainFrame) { reply(NO); return; }
     NSAlert *alert = [NSAlert new];
     alert.messageText = message;
     [alert addButtonWithTitle:@"OK"];
@@ -111,6 +128,7 @@ static void update_header(void) {
 }
 - (void)webView:(WKWebView *)view runOpenPanelWithParameters:(WKOpenPanelParameters *)params
  initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSArray<NSURL *> *))reply {
+    if (view == shell && !frame.mainFrame) { reply(nil); return; }
     NSOpenPanel *panel = NSOpenPanel.openPanel;
     panel.allowsMultipleSelection = params.allowsMultipleSelection;
     [panel beginSheetModalForWindow:window completionHandler:^(NSModalResponse result) {

@@ -105,6 +105,9 @@ priv fn dispatch(mut app: App, request: std.json.Cursor) needs {
     let data = property(request, "data")
     match op {
         "ready" => {
+            if app.artifact_skill.is_empty() && (request.bool_or("artifacts", false) ?? false) {
+                app.artifact_skill = bundled_artifact_skill(std.sys.Env.var("BLOODLINE_HOME").unwrap_or(""))
+            }
             forget_shown(mut app.shown, request.bool_or("fills_gaps", false) ?? false)
             render(mut app)
             emit_models(app.catalogs, "codex")

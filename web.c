@@ -339,9 +339,10 @@ static char *without_keys(const char *text) {
     return json_to_string(json_parser_get_root(outer), FALSE);
 }
 
-/* Terminal output stays on the PC: the remote view has no terminal. */
+/* Terminal output and local preview payloads stay on the desktop. */
 void web_broadcast(const char *json, size_t length) {
-    if (!clients || g_strstr_len(json, (gssize)MIN(length, 64), "\"kind\":\"terminal")) return;
+    if (!clients || g_strstr_len(json, (gssize)MIN(length, 64), "\"kind\":\"terminal") ||
+        g_strstr_len(json, (gssize)MIN(length, 64), "\"kind\":\"artifact")) return;
     g_autofree char *text = g_utf8_make_valid(json, (gssize)length);
     if (g_str_has_prefix(text, "{\"kind\":\"state\"")) {
         char *clean = without_keys(text);

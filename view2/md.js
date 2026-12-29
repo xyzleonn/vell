@@ -8,7 +8,7 @@ function el(tag, props = {}, ...children) {
 }
 
 const inlineRe = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|!?\[([^\]\n]*)\]\(([^)\s]+)\)/g;
-function inline(parent, text) {
+function inline(parent, text, artifacts = false) {
   let last = 0;
   for (const m of text.matchAll(inlineRe)) {
     parent.append(text.slice(last, m.index));
@@ -19,7 +19,9 @@ function inline(parent, text) {
       try { path = decodeURIComponent(path); } catch {}
       const root = chat()?.root + "/";
       if (path.startsWith(root)) path = path.slice(root.length);
-      if (/\.(png|jpe?g|gif|webp)$/i.test(path) && !/^(?:\/|[a-z]+:)/i.test(path) && !path.split("/").includes("..")) {
+      if (artifacts && artifactPath(path)) {
+        parent.append(artifactCard(path.replace(/^(?:\.\/)+/, ""), null));
+      } else if (/\.(png|jpe?g|gif|webp)$/i.test(path) && !/^(?:\/|[a-z]+:)/i.test(path) && !path.split("/").includes("..")) {
         parent.append(el("button", { type: "button", className: "link", title: path,
           textContent: m[3] || path, onclick: () => openWorkspaceFiles(path.replace(/^\.\//, "")) }));
       } else parent.append(inline(el("span", { className: "link", title: m[4] }), m[3] || m[4]));
@@ -55,8 +57,10 @@ function blocksOf(text) {
     else if ((m = line.match(/^(\s*)```/))) {
       i++;
       const body = take(next => !/^\s*```\s*$/.test(next));
+      const lang = line.slice(m[0].length).trim().toLowerCase();
+      const complete = i < lines.length && ["html", "svg"].includes(lang);
       i++;
-      blocks.push(["code", body.map(row => row.startsWith(m[1]) ? row.slice(m[1].length) : row).join("\n")]);
+      blocks.push([complete ? lang : "code", body.map(row => row.startsWith(m[1]) ? row.slice(m[1].length) : row).join("\n")]);
     } else if ((m = line.match(/^(#{1,6})\s+(.*)$/))) { i++; blocks.push([m[1].length < 3 ? "h3" : "h4", m[2]]); }
     else if (/^(?:---+|\*\*\*+)\s*$/.test(line)) { i++; blocks.push(["hr", ""]); }
     else if (line.startsWith(">")) blocks.push(["blockquote", take(next => next.startsWith(">")).map(row => row.replace(/^>\s?/, "")).join("\n")]);
@@ -77,32 +81,36 @@ function blocksOf(text) {
   return blocks;
 }
 
-function buildBlock([kind, text]) {
+function buildBlock([kind, text], artifacts = false) {
+  if (kind === "html" || kind === "svg") {
+    if (artifacts) return artifactCard("Preview." + kind, text);
+    kind = "code";
+  }
   if (kind === "code") {
     const code = el("code");
     paintCode(code, text);
     return el("div", { className: "code" }, el("pre", { tabIndex: 0 }, code),
       el("button", { type: "button", textContent: "Copy", onclick: () => { send("copy", { data: text }); notice("Copied"); } }));
   }
-  if (kind === "ul" || kind === "ol") return el(kind, {}, ...text.split("\n").map(item => inline(el("li"), item)));
+  if (kind === "ul" || kind === "ol") return el(kind, {}, ...text.split("\n").map(item => inline(el("li"), item, artifacts)));
   if (kind === "table") {
     const cells = row => row.trim().slice(1, -1).split(/(?<!\\)\|/).map(cell => cell.trim());
     const rows = text.split("\n").filter(row => !/^[\s|:-]+$/.test(row));
     return el("div", { className: "table" }, el("table", {}, ...rows.map((row, at) =>
-      el("tr", {}, ...cells(row).map(cell => inline(el(at ? "td" : "th"), cell))))));
+      el("tr", {}, ...cells(row).map(cell => inline(el(at ? "td" : "th"), cell, artifacts))))));
   }
-  return inline(el(kind), text);
+  return inline(el(kind), text, artifacts);
 }
 
 /* Only blocks that changed are rebuilt, so a streaming answer never redraws itself. */
 const drawn = new WeakMap();
-function markdown(node, text) {
+function markdown(node, text, artifacts = false) {
   const before = drawn.get(node) || [];
   const blocks = blocksOf(text);
   blocks.forEach((block, i) => {
     const old = before[i];
     if (old && old[0] === block[0] && old[1] === block[1]) { block[2] = old[2]; return; }
-    block[2] = buildBlock(block);
+    block[2] = buildBlock(block, artifacts);
     if (old) old[2].replaceWith(block[2]); else node.append(block[2]);
   });
   before.slice(blocks.length).forEach(old => old[2].remove());

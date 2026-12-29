@@ -37,6 +37,14 @@ Search works with the sidebar closed. Scroll or use ↑ and ↓ to browse, press
 
 In the side panel, use the down arrow beside Close to see all tools. With a tab focused, use ← and → to switch tools, Home for Changes or End for Checkpoints. Drag the divider or focus it and use ← and → to resize. In narrow windows the panel covers the chat until you close it.
 
+### Interactive previews
+
+Ask for a mockup in your own words, for example “Show me two interactive dashboard designs.” View2 supplies the bundled `vell-artifacts` skill to CLI and API chats. A preview request already selects this skill. The agent can return a self-contained HTML or SVG code block or link a project file such as `[Demo](demo.html)`. In a View2 reply, choose **Code** to inspect a page or **Preview** to run it. Inline CSS, JavaScript, Canvas and embedded assets work in an isolated frame. External scripts and project-relative resources are blocked. Use the browser panel for a multi-file site.
+
+Click **Expand** for a window-sized view, **Reload** to read an edited file again, or **Save** to export a copy. Saved HTML and SVG can run outside Vell’s sandbox when opened elsewhere. Review unfamiliar code first.
+
+Project files are limited to 8 MiB each. Images support PNG, JPEG, GIF and WebP. Audio and video use the system WebKit codecs for WAV, MP3, M4A, OGG, MP4, MOV and WebM.
+
 ### Working across chats
 
 - **Branch a conversation** from a message to try another approach. Choose a separate Git worktree when you need isolated file changes.
