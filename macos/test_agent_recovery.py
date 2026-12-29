@@ -39,6 +39,7 @@ FIRST = {
     'bad calls': call('read_file', path='missing.txt'),
     'delegate then approval': call('delegate_agent', agent_slug='helper', task='Say hello'),
     'delegate stop': call('delegate_agent', agent_slug='helper', task='HANG'),
+    'smaller window': [{'error': {'message': 'the request exceeds the available context size'}}],
     'delegate fails': call('delegate_agent', agent_slug='helper', task='FAIL'),
 }
 
@@ -48,7 +49,8 @@ class Provider(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        self.respond({'n_ctx': 8192} if self.path == '/props' else {'data': [{'id': 'fixture'}]})
+        shrunk = any('smaller window' in str(r['messages'][-1]['content']) for r in self.server.requests)
+        self.respond({'n_ctx': 4096 if shrunk else 8192} if self.path == '/props' else {'data': [{'id': 'fixture'}]})
 
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
@@ -120,17 +122,34 @@ DRIVER = """
     send("agentSave", {slug:"helper", name:"Helper", provider:"api:fixture"});
     act("provider", {data:"api:fixture"});
     await wait(() => chat().provider === "api:fixture", "provider unchanged");
-    const scenario = SCENARIO, full = !scenario.includes("approval");
+    const scenario = SCENARIO, full = !/approval|codex/.test(scenario);
+    if (scenario === "codex stop") {
+      act("provider", {data:"codex"});
+      await wait(() => chat().provider === "codex", "codex not chosen");
+    }
     if (full) { act("accessMode", {mode:"full"}); await wait(() => chat().access_mode === "full", "access unchanged"); }
     setInput(scenario); submit();
-    await wait(() => busy(chat()) || chat().timeline.length, "not started");
+    if (scenario === "stop at once") { act("stop"); act("stop"); act("stop"); }
+    else await wait(() => busy(chat()) || chat().timeline.length, "not started");
+    if (scenario === "codex stop") {
+      await wait(() => chat().waiting && !$("approval").hidden, "no approval shown");
+      act("stop");
+      act("stop");
+    }
     if (["approval", "delegate then approval"].includes(scenario)) await wait(() => chat().waiting && !$("approval").hidden, "no approval shown");
     if (scenario === "hang") await wait(() => chat().messages.some(m => m.text.includes("Partial words")), "nothing streamed");
     if (["sleep", "delegate stop"].includes(scenario)) await wait(() => chat().messages.some(m => /sleep 30|delegate_agent/.test(m.text)), "tool not started");
     if (["approval", "delegate then approval", "hang", "sleep", "delegate stop"].includes(scenario)) act("stop");
-    await wait(() => !busy(chat()) && chat().timeline.length, "turn never ended");
+    if (scenario !== "stop at once") await wait(() => !busy(chat()) && chat().timeline.length, "turn never ended");
     setInput("after"); submit();
+    if (scenario === "codex stop") for (let left = 2; left; left--) {
+      await wait(() => chat().waiting && $("approval").querySelector("button"), "no approval after Stop");
+      const button = $("approval").querySelector("button");
+      button.click();
+      await wait(() => !button.isConnected, "approval stays");
+    }
     await wait(() => !busy(chat()) && chat().timeline.length > 1, "chat stuck: " + chat().phase);
+    if (scenario === "smaller window") await wait(() => chat().stats.context_limit === 4096, "the window was not asked for again");
     report.limit = chat().stats.context_limit;
   } catch (e) { report.error = String(e); }
   if (chat()) {
@@ -157,7 +176,9 @@ def run(app, scenario):
         shutil.copytree(app / 'Contents/Resources/view2', view)
         with (view / 'tools.js').open('a') as js:
             js.write(DRIVER.replace('PORT', str(server.server_port)).replace('SCENARIO', json.dumps(scenario)))
-        env = dict(HOME=tmp, PATH='/usr/bin:/bin', SHELL='/bin/sh', TMPDIR=os.getenv('TMPDIR', '/tmp'),
+        (root / 'bin').mkdir()
+        (root / 'bin/codex').symlink_to(Path(__file__).resolve().parents[1] / 'tests/provider.py')
+        env = dict(HOME=tmp, PATH=f'{tmp}/bin:/usr/bin:/bin', SHELL='/bin/sh', TMPDIR=os.getenv('TMPDIR', '/tmp'),
                    BLOOD_WORKSPACE_STATE=str(root / 'state'), BLOOD_WORKSPACE_SMOKE='1')
         try:
             result = subprocess.run([app / 'Contents/MacOS/Vell', view, project], env=env, timeout=60,
@@ -175,6 +196,9 @@ def check(app, scenario, outcome, status=''):
     assert status in report['status'], report
     assert report['kept'] == [64000, 9], 'saving again reset the limits'
     assert kept == 'PRECIOUS\n', 'the file was changed'
+    assert 'Agent exited' not in report['status'], 'Stop was reported as a broken agent'
+    if scenario == 'codex stop':
+        return requests
     for request in requests:
         history = request['messages']
         assert not any(a['role'] == b['role'] == 'user' for a, b in zip(history, history[1:])), 'two questions in a row'
@@ -196,6 +220,9 @@ def main(app):
         ('no end', 'finished', 'without its end mark'),
         ('approval', 'cancelled'),
         ('sleep', 'cancelled'),
+        ('stop at once', 'cancelled'),
+        ('codex stop', 'cancelled'),
+        ('smaller window', 'failed', 'exceeds the available context size'),
         ('hang', 'cancelled'),
         ('bad calls', 'failed', '4 tool or command errors'),
         ('delegate then approval', 'cancelled'),

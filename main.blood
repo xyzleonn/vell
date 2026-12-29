@@ -1183,8 +1183,9 @@ priv fn child_event(mut app: App, op: str, key: str, data: str) needs {
         if when == "after" {
             let threshold = app.saved.prefs.auto_compact
             auto_compact(mut app.saved.projects[index], mut app.connections[index], threshold)
-            drain_turns(mut app)
         }
+        // Stop can end a turn before its agent started. What was sent since then waits in the queue.
+        if when == "after" || !app.saved.projects[index].running { drain_turns(mut app) }
         if !app.saved.projects[index].running && !app.saved.projects[index].explaining { persist(app) }
         render(mut app)
         return
@@ -1217,7 +1218,7 @@ priv fn child_event(mut app: App, op: str, key: str, data: str) needs {
             }
             "childExit" => {
                 let was_running = app.saved.projects[index].running
-                if data != "0" && was_running {
+                if data != "0" && was_running && !app.connections[index].cancelled {
                     app.connections[index].failure = true
                     append_message(mut app.saved.projects[index], "status", "Agent exited ($data). Check its CLI login or start a new session.")
                 }

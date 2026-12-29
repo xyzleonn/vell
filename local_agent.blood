@@ -931,6 +931,8 @@ priv fn on_local_model_exit(mut app: App, index: u64, binding: ApiBinding, statu
         } else { cut_off_note(finish) }
         append_message(mut app.saved.projects[index], "status", note)
     }
+    // The server may have restarted with a smaller window than the one that is known.
+    if app.connections[index].failure && is_local_binding(binding) { probe_api_binding(mut app, "api:${binding.id}") }
     if !binding.agentic {
         turn_end(mut app.saved.projects[index], mut app.connections[index])
         return
