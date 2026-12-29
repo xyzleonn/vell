@@ -42,7 +42,7 @@ function notice(text) {
   $("notice").textContent = text;
   $("notice").hidden = !text;
   clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => { $("notice").hidden = true; }, 5000);
+  noticeTimer = setTimeout(() => { $("notice").hidden = true; }, Math.max(5000, text.length * 90));
 }
 
 /* Sidebar */

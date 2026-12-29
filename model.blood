@@ -449,6 +449,7 @@ priv struct App {
     connections: Vec<Connection>
     state_file: str
     state_root: str
+    unreadable_state: str = ""
     import_dir: str = ""
     import_project: str = ""
     import_selector: str = ""
@@ -891,10 +892,28 @@ priv fn last_number(prefix: str, ids: Vec<str>) -> u64 {
     last
 }
 
+/// The next save would replace a state file that cannot be read, and every chat in it. Moves it aside
+/// and returns its new path.
+priv fn keep_unreadable_state(directory: str, file: str) -> str needs { Desktop, std.sys.Fs } {
+    let number: u64 = 1
+    while kind(std.path.join(directory, "workspace.unreadable-$number.json")) != 0 { number += 1 }
+    let kept = std.path.join(directory, "workspace.unreadable-$number.json")
+    try {
+        std.sys.Fs.rename(file, kept)?
+        move kept
+    } catch { std.sys.IoError { .. } => file.clone() }
+}
+
 priv fn open_app(directory: str) -> App needs { Desktop, std.sys.Fs } {
     let file = std.path.join(directory, "workspace.json")
     let content = std.sys.Fs.read_text(file) ?? ""
-    let state = std.json.decode<Saved>(content) ?? Saved {}
+    let unreadable = ""
+    let state = try { std.json.decode<Saved>(content)? } catch {
+        std.json.Bad { .. } => {
+            if kind(file) != 0 { unreadable = keep_unreadable_state(directory, file) }
+            Saved {}
+        }
+    }
     clamp_prefs(mut state.prefs)
     ensure_agent_store(directory, mut state.agent_profiles)
     if !state.prefs.free_presets_seeded {
@@ -940,7 +959,8 @@ priv fn open_app(directory: str) -> App needs { Desktop, std.sys.Fs } {
         saved: move state,
         connections: move connections,
         state_file: move file,
-        state_root: directory.clone()
+        state_root: directory.clone(),
+        unreadable_state: move unreadable
     }
 }
 

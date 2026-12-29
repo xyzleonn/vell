@@ -117,7 +117,9 @@ priv fn dispatch(mut app: App, request: std.json.Cursor) needs {
                 refresh_models(mut app, provider)
                 request_git_badge(mut app)
             }
-            notice(if app.saved.selected.is_empty() { "Open a folder to start." } else { "" })
+            notice(if !app.unreadable_state.is_empty() {
+                "Vell could not read your saved chats and settings, so it started empty. Nothing was deleted. The old file is ${app.unreadable_state}"
+            } else if app.saved.selected.is_empty() { "Open a folder to start." } else { "" })
         }
         "chooseProject" => Desktop.choose(std.bytes.of_str("project"))
         "createProject" => create_new_project(mut app, request)

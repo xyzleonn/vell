@@ -2032,3 +2032,24 @@ test "a failed check is a failure without a final line break, and the command ar
         assert fields.output.starts_with("two\n$$HOME")
     }
 }
+
+test "a state file that cannot be read is kept, not replaced by an empty one" {
+    provide { Desktop, std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("vell-unreadable")?
+        defer temp.close_quiet()
+        let file = std.path.join(temp.path(), "workspace.json")
+        let number: u64 = 0
+        for broken in ["{\"projects\":[{\"root\":\"/p\",\"mess", "{\"projects\":\"from another version\"}", ""] {
+            number += 1
+            std.sys.write_text(file, broken)?
+            let app = open_app(temp.path())
+            assert app.unreadable_state.ends_with("workspace.unreadable-$number.json")
+            persist(app)
+            assert std.sys.Fs.read_text(app.unreadable_state)? == broken
+            // The new file is good again.
+            assert open_app(temp.path()).unreadable_state.is_empty()
+        }
+        std.sys.Fs.remove(file)?
+        assert open_app(temp.path()).unreadable_state.is_empty()
+    }
+}
