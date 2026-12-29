@@ -150,7 +150,7 @@ priv fn compact_context(mut project: Project, mut run: Connection, allowed: Vec<
             return
         }
         let tools = local_tools_json_for(project.plan_mode, allowed, true)
-        if compact_local_messages(mut run.local_messages, 2048, tools) {
+        if fold_local_messages(mut run.local_messages, 2048, tools) {
             run.lead_seen = .None
             project.stats.context_used = estimate_local_messages_tokens(run.local_messages, tools)
             append_message(mut project, "status", "Local context compacted.")

@@ -1892,18 +1892,47 @@ test "every tool call has a result before the next question" {
         LocalMessage { role: "assistant", tool_calls: [LocalToolCall { id: "a", name: "read_file", arguments: "{}" }, LocalToolCall { id: "b", name: "run_command", arguments: "{}" }] },
         LocalMessage { role: "tool", tool_call_id: "a", content: "read" }
     ]
-    push_question(mut msgs, "two")
+    push_question(mut msgs, "two", false)
     assert msgs.len() == 6
     assert msgs[4].role == "tool" && msgs[4].tool_call_id == "b" && msgs[4].content.starts_with("Not run")
     assert msgs[5].content == "two"
     // Asking again after a turn that never got an answer.
-    push_question(mut msgs, "two")
+    push_question(mut msgs, "two", true)
     assert msgs.len() == 6
-    push_question(mut msgs, "three")
+    push_question(mut msgs, "three", false)
     assert msgs.len() == 7
     let body = encode_local_messages_json(msgs)
     assert count_substring(body, "\"role\":\"user\"") == 2
     assert body.contains("\"content\":\"two\\n\\nthree\"")
+    // A new question may end like the unanswered one.
+    push_question(mut msgs, "ree", false)
+    assert msgs.len() == 8
+}
+
+test "compacting by hand leaves messages that fit the window alone" {
+    let msgs = read_turns(6)
+    msgs[1].content = "TASK ${"w".repeat(3000)} END"
+    let answer = "ANSWER ${"v".repeat(3000)} END"
+    msgs.push(LocalMessage { role: "assistant", content: answer.clone() })
+    assert fold_local_messages(mut msgs, 2048, local_tools_json_for(false, [], true))
+    assert msgs[1].content.ends_with("w END") && !msgs[1].content.contains("left out")
+    assert msgs[msgs.len() - 1].content == answer
+}
+
+test "files written in a row fit the window and stay valid calls" {
+    let msgs: Vec<LocalMessage> = [LocalMessage { role: "system", content: "s" }, LocalMessage { role: "user", content: "task" }]
+    for i in 0..5 {
+        let args = "{\"path\":\"f$i.txt\",\"content\":${quote("c\"ü".repeat(2500))}}"
+        msgs.push(LocalMessage { role: "assistant", tool_calls: [LocalToolCall { id: "w$i", name: "write_file", arguments: move args }] })
+        msgs.push(LocalMessage { role: "tool", tool_call_id: "w$i", content: "Wrote" })
+    }
+    assert compact_local_messages(mut msgs, 8192, "[]")
+    assert estimate_local_messages_tokens(msgs, "[]") < 8192 * 70 / 100
+    for msg in msgs {
+        for tc in msg.tool_calls { assert is_json_object(tc.arguments) && tc.arguments.contains("\"path\":\"f") }
+    }
+    // The newest call stays whole while there is room.
+    assert msgs[msgs.len() - 2].tool_calls[0].arguments.len() > 10000
 }
 
 test "a failed request keeps the lead that Vell's own history still holds" {
@@ -2021,6 +2050,10 @@ test "long command output keeps its end" {
     for _ in 0..40 { push_output(mut buffer, "x".repeat(4000)) }
     push_output(mut buffer, "LAST")
     assert buffer.len() < 70000 && buffer.ends_with("LAST")
+    // The part that goes over the limit is cut in the middle, not at its end.
+    let full = "START"
+    push_output(mut full, "${"x".repeat(70000)}LAST")
+    assert full.len() < 33000 && full.starts_with("START") && full.ends_with("LAST")
 }
 
 test "a failed check is a failure without a final line break, and the command arrives unchanged" {

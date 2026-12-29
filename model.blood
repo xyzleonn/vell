@@ -413,6 +413,7 @@ priv struct Connection {
     local_cached_tokens: u64 = 0
     local_reported_usage: bool = false
     local_finish: str = ""
+    local_question: str = ""
     local_delegate: str = ""
     local_holds_lead: bool = false
     local_waiting_approval: bool = false

@@ -180,17 +180,37 @@ priv fn shrink_local_results(mut messages: Vec<LocalMessage>, ceiling: u64, tota
             shrunk = true
         }
     }
-    // One pasted text can fill the window by itself. The system prompt and the digest stay.
+    shrunk
+}
+
+/// Cuts what can fill the window by itself, oldest first: one pasted text, or the files a model wrote.
+/// The system prompt and the digest stay.
+priv fn cut_long_messages(mut messages: Vec<LocalMessage>, ceiling: u64, tools: str) -> bool {
+    let cut = false
     for i in 1..messages.len() {
-        if remaining < ceiling { break }
-        let before = messages[i].content.len()
-        if messages[i].role != "tool" && before > ceiling + 100 && !messages[i].content.starts_with(COMPACTED) {
+        if estimate_local_messages_tokens(messages, tools) < ceiling { break }
+        if messages[i].role != "tool" && messages[i].content.len() > ceiling + 100 && !messages[i].content.starts_with(COMPACTED) {
             messages[i].content = excerpt_ends(messages[i].content, ceiling)
-            remaining -= std.num.min(remaining, before / 3 - messages[i].content.len() / 3)
-            shrunk = true
+            cut = true
+        }
+        if messages[i].tool_calls.any(|tc| tc.arguments.len() > 3000) {
+            messages[i].tool_calls = [shorter_call(tc) for tc in messages[i].tool_calls]
+            cut = true
         }
     }
-    shrunk
+    cut
+}
+
+/// A finished call that wrote a file, without most of the text. The file itself still has it.
+priv fn shorter_call(tc: LocalToolCall) -> LocalToolCall {
+    if tc.arguments.len() <= 3000 { return tc.clone() }
+    let args = std.json.Cursor.new(std.bytes.of_str(tc.arguments))
+    let kept: Vec<str> = []
+    for name in ["path", "content", "old_text", "new_text", "text", "command", "agent_slug", "task"] {
+        let value = property(args, name)
+        if !value.is_empty() { kept.push("${quote(name)}:${quote(excerpt_ends(value, 600))}") }
+    }
+    LocalToolCall { id: tc.id.clone(), name: tc.name.clone(), arguments: "{${std.text.join(kept, ",")}}" }
 }
 
 const COMPACTED: str = "[Compacted "
@@ -216,10 +236,21 @@ priv fn folded_steps(prior: str, lines: Vec<str>) -> str {
     move out
 }
 
-/// Compacts middle messages when nearing the local model's context ceiling (70%).
-/// Preserves system prompt, initial task, and the trailing messages without breaking tool_call/tool pairs.
+/// Makes the history fit the model's window before a request.
 priv fn compact_local_messages(mut messages: Vec<LocalMessage>, ctx_limit: u64, tools: str) -> bool {
-    let ceiling = if ctx_limit >= 2048 { (ctx_limit * 70) / 100 } else { 11000 }
+    let folded = fold_local_messages(mut messages, ctx_limit, tools)
+    let cut = cut_long_messages(mut messages, local_ceiling(ctx_limit), tools)
+    folded || cut
+}
+
+priv fn local_ceiling(ctx_limit: u64) -> u64 {
+    if ctx_limit >= 2048 { (ctx_limit * 70) / 100 } else { 11000 }
+}
+
+/// Folds middle messages into a digest when nearing the local model's context ceiling (70%).
+/// Preserves system prompt, initial task, and the trailing messages without breaking tool_call/tool pairs.
+priv fn fold_local_messages(mut messages: Vec<LocalMessage>, ctx_limit: u64, tools: str) -> bool {
+    let ceiling = local_ceiling(ctx_limit)
     let total = estimate_local_messages_tokens(messages, tools)
     if total < ceiling {
         return false
@@ -475,9 +506,10 @@ priv fn close_open_calls(mut messages: Vec<LocalMessage>) {
 }
 
 /// A turn that ended without an answer left its question last. Asking again must not send it twice.
-priv fn push_question(mut messages: Vec<LocalMessage>, text: str) {
+/// `again` says that it is the same question: one can also just end like the one before it.
+priv fn push_question(mut messages: Vec<LocalMessage>, text: str, again: bool) {
     close_open_calls(mut messages)
-    if messages.len() > 0 {
+    if again && messages.len() > 0 {
         let last = messages[messages.len() - 1]
         if last.role == "user" && last.content.ends_with(text) { return }
     }
@@ -757,7 +789,9 @@ priv fn start_local_agent_turn(mut app: App, index: u64, binding: ApiBinding, te
         app.connections[index].local_messages.push(LocalMessage { role: "system", content: "" })
     }
     app.connections[index].local_messages[0].content = move sys_prompt
-    push_question(mut app.connections[index].local_messages, text)
+    let again = app.connections[index].local_question == app.saved.projects[index].active_prompt
+    push_question(mut app.connections[index].local_messages, text, again)
+    app.connections[index].local_question = app.saved.projects[index].active_prompt.clone()
     app.connections[index].local_holds_lead = true
     app.saved.projects[index].running = true
     app.connections[index].snapshot_phase = "before"
