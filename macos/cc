@@ -1,6 +1,8 @@
 #!/bin/sh
 set -eu
 case " $* " in
+  # Blood asks for the compiler version, which must not link anything.
+  " -v "*) exec clang "$@" ;;
   *web.c*) exec clang $(pkg-config --cflags libsoup-3.0 json-glib-1.0) "$@" ;;
   *host.c*) exec clang -x objective-c -fobjc-arc $(pkg-config --cflags json-glib-1.0) "$@" ;;
   *" -c "*) exec clang "$@" ;;
