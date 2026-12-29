@@ -739,7 +739,8 @@ priv fn finish_turn(mut project: Project, mut run: Connection) needs {
 } {
     if !project.running { return }
     if !run.snapshot_phase.is_empty() { return }
-    if run.stage != "stopping" { run.stage = "ready" }
+    // A stopped CLI agent leaves this stage when its process exits. API chats have no such process.
+    if run.stage != "stopping" || project.provider.starts_with("api:") { run.stage = "ready" }
     run.prompt = ""
     run.approvals.clear()
     if run.needs_restart { restart_agent(project, mut run) }
@@ -1463,7 +1464,7 @@ priv fn answer_approval(project: Project, mut run: Connection, option: str) need
     }
 }
 
-priv fn stop_agent(project: Project, mut run: Connection) needs { Desktop, std.sys.Fs } {
+priv fn stop_agent(mut project: Project, mut run: Connection) needs { Desktop, std.sys.Fs } {
     if !project.running { return }
     if run.snapshot_phase == "after" { return }
     run.cancelled = true
@@ -1476,7 +1477,7 @@ priv fn stop_agent(project: Project, mut run: Connection) needs { Desktop, std.s
     if project.provider.starts_with("api:") {
         Desktop.stop(std.bytes.of_str(api_key_for_turn(project)))
         Desktop.stop(std.bytes.of_str("localtool:${chat_id(project)}"))
-        run.local_waiting_approval = false
+        if !run.local_delegate.is_empty() { Desktop.stop(std.bytes.of_str("delegate:${run.local_delegate}")) }
         clean_stage(run.api_req_dir)
         run.api_req_dir = ""
     } else {
@@ -1489,6 +1490,11 @@ priv fn stop_agent(project: Project, mut run: Connection) needs { Desktop, std.s
         Desktop.stop(std.bytes.of_str(key))
     }
     run.stage = "stopping"
+    // Nothing runs while a local tool waits for its approval, so no exit would end the turn.
+    if run.local_waiting_approval {
+        run.local_waiting_approval = false
+        finish_turn(mut project, mut run)
+    }
 }
 
 priv struct SubagentLaunch {
@@ -1551,9 +1557,9 @@ priv fn spawn_subagent_direct(mut app: App, index: u64, spec: SubagentLaunch) ne
         }
         let body = match binding.protocol {
             "anthropic" => if soul_block.is_empty() {
-                "{\"model\":${quote(used_model)},\"max_tokens\":2000,\"messages\":[{\"role\":\"user\",\"content\":${quote(prompt)}}]}"
+                "{\"model\":${quote(used_model)},\"max_tokens\":8000,\"messages\":[{\"role\":\"user\",\"content\":${quote(prompt)}}]}"
             } else {
-                "{\"model\":${quote(used_model)},\"max_tokens\":2000,\"system\":${quote(soul_block)},\"messages\":[{\"role\":\"user\",\"content\":${quote(prompt)}}]}"
+                "{\"model\":${quote(used_model)},\"max_tokens\":8000,\"system\":${quote(soul_block)},\"messages\":[{\"role\":\"user\",\"content\":${quote(prompt)}}]}"
             }
             "gemini" => "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":${quote("$soul_block$prompt")}}]}]}"
             _ => if soul_block.is_empty() {

@@ -248,6 +248,8 @@ priv struct ApiBinding {
     context_limit: u64 = 0
     timeout_sec: u64 = 600
     max_tool_steps: u64 = 24
+    /// The window a local server last reported. It can change with every restart of that server.
+    detected_context: u64 = 0
 }
 
 @derive(std.Json)
@@ -410,6 +412,9 @@ priv struct Connection {
     local_completion_tokens: u64 = 0
     local_cached_tokens: u64 = 0
     local_reported_usage: bool = false
+    local_finish: str = ""
+    local_delegate: str = ""
+    local_holds_lead: bool = false
     local_waiting_approval: bool = false
     local_read_folders: Set<str> = Set.new()
     pending_system_prompt: str = ""
@@ -771,7 +776,11 @@ priv fn is_local_binding(binding: ApiBinding) -> bool {
 }
 
 priv fn binding_context_limit(binding: ApiBinding) -> u64 {
-    if binding.context_limit > 0 { return binding.context_limit }
+    let chosen = binding.context_limit
+    let detected = binding.detected_context
+    // The server refuses more than its own window, whatever was typed.
+    if chosen > 0 { return if detected > 0 { std.num.min(chosen, detected) } else { chosen } }
+    if detected > 0 { return detected }
     if is_local_binding(binding) { return 32768 }
     128000
 }
@@ -1434,10 +1443,13 @@ priv fn save_binding(mut app: App, request: std.json.Cursor) needs { Desktop, st
     let api_key = property(request, "api_key").trim()
     let default_agentic = safe_proto == "openai" && is_local_url(base_url)
     let agentic = request.bool_or("agentic", default_agentic) ?? default_agentic
-    let raw_ctx = request.u64_or("context_limit", 0) ?? 0
+    // View2 does not show these limits, so saving there must not reset them.
+    let known = find_binding(app.saved, "api:$id").unwrap_or(ApiBinding { id: "", label: "", base_url: "" })
+    let raw_ctx = request.u64_or("context_limit", known.context_limit) ?? 0
     let context_limit = if raw_ctx == 0 { 0 } else { clamp_u64(raw_ctx, 2048, 1000000) }
-    let timeout_sec = clamp_u64(request.u64_or("timeout_sec", 600) ?? 600, 30, 3600)
-    let max_tool_steps = clamp_u64(request.u64_or("max_tool_steps", 24) ?? 24, 1, 120)
+    let timeout_sec = clamp_u64(request.u64_or("timeout_sec", known.timeout_sec) ?? 600, 30, 3600)
+    let max_tool_steps = clamp_u64(request.u64_or("max_tool_steps", known.max_tool_steps) ?? 24, 1, 120)
+    let detected_context = if known.base_url == base_url { known.detected_context } else { 0 }
     let enable_agentic = agentic && safe_proto == "openai"
     let binding = ApiBinding {
         id: id.clone(),
@@ -1450,7 +1462,8 @@ priv fn save_binding(mut app: App, request: std.json.Cursor) needs { Desktop, st
         agentic: enable_agentic,
         context_limit: context_limit,
         timeout_sec: timeout_sec,
-        max_tool_steps: max_tool_steps
+        max_tool_steps: max_tool_steps,
+        detected_context: detected_context
     }
     if binding_in_use(app.saved, id) { notice("Wait for queued and active requests before changing the binding."); return }
     if binding_index(app.saved, id) is .Some(index) {
@@ -1857,6 +1870,8 @@ priv fn reset_agent(mut project: Project, mut run: Connection) needs { Desktop, 
     run.local_consecutive_errors = 0
     run.local_prompt_tokens = 0
     run.local_completion_tokens = 0
+    run.local_finish = ""
+    run.local_delegate = ""
     run.local_waiting_approval = false
     project.tasks.clear()
     project.phase = "ready"

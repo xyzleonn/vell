@@ -144,6 +144,7 @@ priv fn compact_context(mut project: Project, mut run: Connection, allowed: Vec<
     if project.running {
         notice("Wait for the agent to finish before compacting.")
     } else if project.provider.starts_with("api:") {
+        close_open_calls(mut run.local_messages)
         if run.local_messages.len() <= 8 {
             notice("There is nothing to compact yet.")
             return

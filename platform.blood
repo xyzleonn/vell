@@ -98,6 +98,12 @@ priv fn field(value: std.json.Cursor, key: str) -> std.json.Cursor {
     value.field(key) ?? value
 }
 
+/// A whole JSON object. A reply cut off at its output limit leaves one without an end.
+priv fn is_json_object(text: str) -> bool {
+    let value = std.json.Cursor.new(std.bytes.of_str(text))
+    (value.kind() ?? .Null) is .Object && (value.raw() ?? []).len() == text.trim().len()
+}
+
 
 priv fn temp_dir(parent: str) -> str needs { Desktop } {
     let output = Vec.filled<u8>(4096, 0)

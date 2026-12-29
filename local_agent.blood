@@ -100,11 +100,22 @@ priv fn local_tools_json_for(plan_mode: bool, allowed: Vec<str>, interactive: bo
 priv fn encode_local_messages_json(messages: Vec<LocalMessage>) -> str {
     let out = "["
     let first = true
-    for msg in messages {
+    let at: u64 = 0
+    while at < messages.len() {
+        let msg = messages[at]
+        at += 1
         if !first { out.push(",") }
         first = false
         out.push("{\"role\":${quote(msg.role)}")
-        if msg.role == "tool" {
+        if msg.role == "user" {
+            // A digest or an unanswered question leaves two in a row, which some chat templates reject.
+            let content = msg.content.clone()
+            while at < messages.len() && messages[at].role == "user" {
+                content.push("\n\n${messages[at].content}")
+                at += 1
+            }
+            out.push(",\"content\":${quote(content)}}")
+        } else if msg.role == "tool" {
             out.push(",\"tool_call_id\":${quote(msg.tool_call_id)},\"content\":${quote(msg.content)}}")
         } else if msg.role == "assistant" && !msg.tool_calls.is_empty() {
             if !msg.content.is_empty() {
@@ -169,10 +180,41 @@ priv fn shrink_local_results(mut messages: Vec<LocalMessage>, ceiling: u64, tota
             shrunk = true
         }
     }
+    // One pasted text can fill the window by itself. The system prompt and the digest stay.
+    for i in 1..messages.len() {
+        if remaining < ceiling { break }
+        let before = messages[i].content.len()
+        if messages[i].role != "tool" && before > ceiling + 100 && !messages[i].content.starts_with(COMPACTED) {
+            messages[i].content = excerpt_ends(messages[i].content, ceiling)
+            remaining -= std.num.min(remaining, before / 3 - messages[i].content.len() / 3)
+            shrunk = true
+        }
+    }
     shrunk
 }
 
 const COMPACTED: str = "[Compacted "
+
+/// The digest an earlier compaction left, or "".
+priv fn compacted_digest(messages: Vec<LocalMessage>) -> str {
+    if messages.len() < 3 || messages[2].role != "user" || !messages[2].content.starts_with(COMPACTED) { return "" }
+    messages[2].content.clone()
+}
+
+/// What is known about the folded steps in about 4000 bytes. The newest steps matter most.
+priv fn folded_steps(prior: str, lines: Vec<str>) -> str {
+    let earlier = std.text.join([line.clone() for line in prior.lines() if !line.starts_with(COMPACTED)], "\n")
+    let out = if earlier.is_empty() { "" } else { "${excerpt(earlier, 1500)}\n" }
+    let from = lines.len()
+    let room = 4000 - out.len()
+    while from > 0 && lines[from - 1].len() <= room {
+        from -= 1
+        room -= lines[from].len()
+    }
+    if from > 0 { out.push("- $from older steps left out\n") }
+    for i in from..lines.len() { out.push(lines[i]) }
+    move out
+}
 
 /// Compacts middle messages when nearing the local model's context ceiling (70%).
 /// Preserves system prompt, initial task, and the trailing messages without breaking tool_call/tool pairs.
@@ -190,13 +232,22 @@ priv fn compact_local_messages(mut messages: Vec<LocalMessage>, ctx_limit: u64, 
     while keep_start > 2 && messages[keep_start].role == "tool" {
         keep_start -= 1
     }
-    // The six trailing messages and a prior digest can already be the whole history.
-    if keep_start <= 2 || (keep_start == 3 && messages[2].role == "user" && messages[2].content.starts_with(COMPACTED)) {
+    let prior = compacted_digest(messages)
+    let first_step: u64 = if prior.is_empty() { 2 } else { 3 }
+    // The question being worked on stays word for word unless the tail still has it.
+    let asked = messages.len() - 1
+    while asked >= first_step && messages[asked].role != "user" { asked -= 1 }
+    let keeps_question = asked >= first_step && asked < keep_start
+    // The trailing messages, a prior digest and the question can already be the whole history.
+    let steps = keep_start - std.num.min(keep_start, first_step) - if keeps_question { 1 } else { 0 }
+    if steps == 0 {
         return shrink_local_results(mut messages, ceiling, total)
     }
-    let digest = "$COMPACTED${keep_start - 2} earlier steps to stay within the local context window:]\n"
-    for i in 2..keep_start {
+    let lines: Vec<str> = []
+    for i in first_step..keep_start {
+        if keeps_question && i == asked { continue }
         let msg = messages[i]
+        let digest = ""
         if msg.role == "assistant" {
             if !msg.tool_calls.is_empty() {
                 digest.push("- Called tools:")
@@ -210,13 +261,15 @@ priv fn compact_local_messages(mut messages: Vec<LocalMessage>, ctx_limit: u64, 
         } else if msg.role == "tool" {
             digest.push("- Tool result: ${excerpt(msg.content, 200)}\n")
         } else if msg.role == "user" {
-            digest.push("- User: ${excerpt(msg.content, 240)}\n")
+            digest.push("- User: ${excerpt(msg.content, 1000)}\n")
         }
+        if !digest.is_empty() { lines.push(move digest) }
     }
     let next: Vec<LocalMessage> = []
     next.push(messages[0].clone())
     next.push(messages[1].clone())
-    next.push(LocalMessage { role: "user", content: excerpt(digest, 4000) })
+    next.push(LocalMessage { role: "user", content: "$COMPACTED$steps earlier steps to stay within the local context window:]\n${folded_steps(prior, lines)}" })
+    if keeps_question { next.push(messages[asked].clone()) }
     for i in keep_start..messages.len() {
         next.push(messages[i].clone())
     }
@@ -227,7 +280,9 @@ priv fn compact_local_messages(mut messages: Vec<LocalMessage>, ctx_limit: u64, 
 }
 
 /// Compaction cut the earlier messages this turn's shortened lead relied on, so it goes back in.
-priv fn restore_lead(mut run: Connection) {
+/// `before` is the digest from before it: results that were only shortened cost no lead.
+priv fn restore_lead(mut run: Connection, before: str) {
+    if compacted_digest(run.local_messages) == before { return }
     run.lead_seen = .None
     if run.lead_held.is_empty() || run.local_messages.len() < 3 { return }
     let digest = run.local_messages[2].content
@@ -339,6 +394,7 @@ priv fn local_tool_edit_file(root: str, args: std.json.Cursor, plan_mode: bool) 
     if plan_mode { return "Error: Plan mode is active; file edits are disabled." }
     let rel = safe_local_rel_path(property(args, "path"))
     if rel.is_empty() { return "Error: path must be a safe relative path inside the project." }
+    if missing_text(args, ["old_text", "new_text"]) is .Some(name) { return "Error: $name must be given as text. Nothing was changed." }
     let old_text = property(args, "old_text")
     let new_text = property(args, "new_text")
     if old_text.is_empty() { return "Error: old_text must not be empty." }
@@ -357,6 +413,7 @@ priv fn local_tool_write_file(root: str, args: std.json.Cursor, plan_mode: bool)
     if plan_mode { return "Error: Plan mode is active; file writes are disabled." }
     let rel = safe_local_rel_path(property(args, "path"))
     if rel.is_empty() { return "Error: path must be a safe relative path inside the project." }
+    if missing_text(args, ["content"]) is .Some(name) { return "Error: $name must be given as text. Nothing was written." }
     let content = property(args, "content")
     if content.len() > MAX_FILE || content.contains("\u{0}") {
         return "Error: content is binary or exceeds the 384 KB limit."
@@ -380,6 +437,51 @@ priv fn local_tool_write_file(root: str, args: std.json.Cursor, plan_mode: bool)
     } catch {
         std.sys.IoError { .. } => "Error: could not write $rel."
     }
+}
+
+/// The first of `names` that is missing or no text. Read as "" it would blank the file.
+priv fn missing_text(args: std.json.Cursor, names: Vec<str>) -> Option<str> {
+    for name in names {
+        let value = (args.get_field(name) ?? .None) ?? return .Some(name.clone())
+        let _text = try { value.as_str()? } catch { std.json.Bad { .. } => return .Some(name.clone()) }
+    }
+    .None
+}
+
+/// Why a call must not run at all, or "".
+priv fn broken_call(tc: LocalToolCall) -> str {
+    if is_json_object(tc.arguments) { return "" }
+    "Error: the arguments of ${tc.name} are not complete JSON, so nothing ran. If the call was cut off at the output limit, split the work into smaller calls."
+}
+
+/// The calls as the next request repeats them. Servers parse the arguments again and refuse broken ones.
+priv fn sent_calls(calls: Vec<LocalToolCall>) -> Vec<LocalToolCall> {
+    [LocalToolCall { id: tc.id.clone(), name: tc.name.clone(), arguments: if is_json_object(tc.arguments) { tc.arguments.clone() } else { "{}" } } for tc in calls]
+}
+
+/// Servers reject a history in which a call has no result, as after Stop or too many errors.
+priv fn close_open_calls(mut messages: Vec<LocalMessage>) {
+    let at = messages.len()
+    let answered: Vec<str> = []
+    while at > 0 && messages[at - 1].role == "tool" {
+        at -= 1
+        answered.push(messages[at].tool_call_id.clone())
+    }
+    if at == 0 { return }
+    let open = [tc.id.clone() for tc in messages[at - 1].tool_calls if !answered.contains(tc.id)]
+    for id in open {
+        messages.push(LocalMessage { role: "tool", tool_call_id: id.clone(), content: "Not run: the turn ended before this call." })
+    }
+}
+
+/// A turn that ended without an answer left its question last. Asking again must not send it twice.
+priv fn push_question(mut messages: Vec<LocalMessage>, text: str) {
+    close_open_calls(mut messages)
+    if messages.len() > 0 {
+        let last = messages[messages.len() - 1]
+        if last.role == "user" && last.content.ends_with(text) { return }
+    }
+    messages.push(LocalMessage { role: "user", content: text.clone() })
 }
 
 priv fn is_tool_error_result(result: str) -> bool {
@@ -424,6 +526,7 @@ priv fn local_tool_memory_append(state_root: str, agent_slug: str, args: std.jso
 
 priv fn local_tool_memory_replace(state_root: str, agent_slug: str, args: std.json.Cursor, plan_mode: bool) -> str needs { std.sys.Fs } {
     if plan_mode { return "Error: Plan mode is active; memory writes are disabled." }
+    if missing_text(args, ["old_text", "new_text"]) is .Some(name) { return "Error: $name must be given as text. Nothing was changed." }
     let old_text = property(args, "old_text")
     let new_text = property(args, "new_text")
     if old_text.is_empty() { return "Error: old_text must not be empty." }
@@ -516,7 +619,7 @@ priv fn spawn_local_delegate_tool(
             _ => "$base/chat/completions"
         }
         let body = match binding.protocol {
-            "anthropic" => "{\"model\":${quote(used_model)},\"max_tokens\":2000,\"system\":${quote(soul_block)},\"messages\":[{\"role\":\"user\",\"content\":${quote(task)}}]}"
+            "anthropic" => "{\"model\":${quote(used_model)},\"max_tokens\":8000,\"system\":${quote(soul_block)},\"messages\":[{\"role\":\"user\",\"content\":${quote(task)}}]}"
             "gemini" => "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":${quote("$soul_block\n$task")}}]}]}"
             _ => "{\"model\":${quote(used_model)},\"stream\":false,\"messages\":[{\"role\":\"system\",\"content\":${quote(soul_block)}},{\"role\":\"user\",\"content\":${quote(task)}}]}"
         }
@@ -571,6 +674,7 @@ priv fn spawn_local_delegate_tool(
         Desktop.end_input(std.bytes.of_str(key))
     }
 
+    app.connections[index].local_delegate = did.clone()
     app.delegate_bufs.insert(did.clone(), "")
     app.delegate_meta.insert(move did, PendingDelegate {
         chat_key: chat_id(app.saved.projects[index]),
@@ -586,7 +690,7 @@ priv fn spawn_local_delegate_tool(
 priv fn on_delegate_event(mut app: App, did: str, op: str, data: str) needs { Desktop, std.sys.Env, std.sys.Fs, std.sys.Process } {
     if op == "childLog" || op == "childLine" {
         let buf = app.delegate_bufs.lookup(did).unwrap_or("")
-        if buf.len() < 120000 {
+        if buf.len() < MAX_API_REPLY {
             buf.push(data)
             if op == "childLine" { buf.push("\n") }
             app.delegate_bufs.insert(did.clone(), move buf)
@@ -599,25 +703,35 @@ priv fn on_delegate_event(mut app: App, did: str, op: str, data: str) needs { De
     clean_stage(meta.req_dir)
     let .Some(index) = project_index(app, meta.chat_key) else { return }
     let .Some(binding) = find_binding(app.saved, app.saved.projects[index].provider) else { return }
+    // After New session or a provider switch the answer belongs to no turn any more.
+    if app.connections[index].local_delegate != did { return }
+    app.connections[index].local_delegate = ""
+    let was_busy = app.saved.projects[index].running
+    let waiting = app.connections[index].approvals.len()
 
-    let reply = if meta.is_api {
-        if find_binding(app.saved, meta.provider) is .Some(tbind) {
-            extract_api_reply(tbind.protocol, raw).text
-        } else { "" }
-    } else {
-        raw.trim().clone()
-    }
-    let result = if reply.trim().is_empty() {
-        "Error: delegated agent ${meta.target_slug} exited ($data) without output."
-    } else {
-        "Delegate [${meta.target_slug}] response:\n${excerpt(reply.trim(), 10000)}"
-    }
+    let target = if find_binding(app.saved, meta.provider) is .Some(found) { found.protocol.clone() } else { "" }
+    let result = delegate_result(meta, target, raw, data)
     if app.connections[index].local_active_call_idx < app.connections[index].local_pending_calls.len() {
         let tc = app.connections[index].local_pending_calls[app.connections[index].local_active_call_idx].clone()
         record_local_tool_result(mut app.saved.projects[index], mut app.connections[index], tc, result)
         app.connections[index].local_active_call_idx += 1
         process_next_local_tool(mut app, index, binding)
     }
+    if !app.saved.projects[index].running { drain_turns(mut app) }
+    update_status(mut app, index, was_busy)
+    notify_change(mut app, index, was_busy, waiting)
+    if !app.saved.projects[index].running { persist(app) }
+    render(mut app)
+}
+
+priv fn delegate_result(meta: PendingDelegate, protocol: str, raw: str, status: str) -> str {
+    let reply = if meta.is_api { ended_api_reply(protocol, raw, status) }
+        else if status != "0" { ApiReply { error: "exited ($status). ${excerpt_ends(raw.trim(), 1500)}" } }
+        else if raw.trim().is_empty() { ApiReply { error: "exited without output." } }
+        else { ApiReply { text: raw.trim().clone() } }
+    if !reply.error.is_empty() { return "Error: delegated agent ${meta.target_slug}: ${reply.error}" }
+    let note = if reply.note.is_empty() { "" } else { "\n[${reply.note}]" }
+    "Delegate [${meta.target_slug}] response:\n${excerpt(reply.text.trim(), 10000)}$note"
 }
 
 priv fn active_profile_tools(saved: Saved, project: Project) -> Vec<str> {
@@ -643,7 +757,8 @@ priv fn start_local_agent_turn(mut app: App, index: u64, binding: ApiBinding, te
         app.connections[index].local_messages.push(LocalMessage { role: "system", content: "" })
     }
     app.connections[index].local_messages[0].content = move sys_prompt
-    app.connections[index].local_messages.push(LocalMessage { role: "user", content: text.clone() })
+    push_question(mut app.connections[index].local_messages, text)
+    app.connections[index].local_holds_lead = true
     app.saved.projects[index].running = true
     app.connections[index].snapshot_phase = "before"
     if !begin_snapshot(app.saved.projects[index], mut app.connections[index], "before") {
@@ -666,9 +781,10 @@ priv fn dispatch_local_model_step(mut app: App, index: u64, binding: ApiBinding)
     let tools = if app.connections[index].local_step < app.connections[index].local_max_steps {
         local_tools_json_for(app.saved.projects[index].plan_mode, active_profile_tools(app.saved, app.saved.projects[index]), true)
     } else { "[]" }
+    let digest = compacted_digest(app.connections[index].local_messages)
     if compact_local_messages(mut app.connections[index].local_messages, ctx_limit, tools) {
         append_message(mut app.saved.projects[index], "status", "Context auto-compacted for local model window.")
-        restore_lead(mut app.connections[index])
+        restore_lead(mut app.connections[index], digest)
     }
     let model = resolve_binding_model(app.saved.projects[index].model, binding)
     app.saved.projects[index].active_model = model.clone()
@@ -698,14 +814,15 @@ priv fn parse_non_stream_openai_response(raw: str, mut run: Connection) -> str {
     if trimmed.is_empty() { return "" }
     let bytes = std.bytes.of_str(trimmed)
     let cursor = std.json.Cursor.new(bytes)
-    if (cursor.get_field("error") ?? .None) is .Some(err) {
-        let msg = property(err, "message")
+    let refused = api_error(cursor, trimmed)
+    if !refused.is_empty() {
         run.failure = true
-        return if !msg.is_empty() { "API error: $msg" } else { "API error: ${excerpt(trimmed, 400)}" }
+        return move refused
     }
     read_openai_usage(field(cursor, "usage"), mut run)
     let choices = field(cursor, "choices")
     while (choices.next_elem() ?? .None) is .Some(choice) {
+        run.local_finish = property(choice, "finish_reason")
         let msg = field(choice, "message")
         if (msg.get_field("tool_calls") ?? .None) is .Some(tcs) {
             let list = tcs
@@ -724,6 +841,13 @@ priv fn parse_non_stream_openai_response(raw: str, mut run: Connection) -> str {
     ""
 }
 
+/// The chat shows what arrived before Stop or a broken connection, so the next request has it too.
+priv fn keep_partial_answer(binding: ApiBinding, mut run: Connection) {
+    if !binding.agentic || run.local_sse_text.trim().is_empty() { return }
+    run.local_messages.push(LocalMessage { role: "assistant", content: "${run.local_sse_text}\n[interrupted]" })
+    run.local_sse_text = ""
+}
+
 priv fn on_local_model_exit(mut app: App, index: u64, binding: ApiBinding, status: str) needs {
     Desktop, std.sys.Env, std.sys.Fs, std.sys.Process
 } {
@@ -739,6 +863,9 @@ priv fn on_local_model_exit(mut app: App, index: u64, binding: ApiBinding, statu
                 app.connections[index].local_sse_text = fallback_text.clone()
                 append_message(mut app.saved.projects[index], "agent", fallback_text)
             }
+        } else if status == "0" && app.connections[index].local_sse_tool_calls.is_empty() {
+            app.connections[index].failure = true
+            append_message(mut app.saved.projects[index], "status", unusable_reply(fallback_raw.trim(), app.connections[index].local_finish))
         }
     }
     if app.connections[index].local_reported_usage {
@@ -751,6 +878,7 @@ priv fn on_local_model_exit(mut app: App, index: u64, binding: ApiBinding, statu
         app.saved.projects[index].stats.context_used = app.connections[index].local_prompt_tokens + app.connections[index].local_completion_tokens
     }
     if app.connections[index].cancelled {
+        keep_partial_answer(binding, mut app.connections[index])
         finish_turn(mut app.saved.projects[index], mut app.connections[index])
         return
     }
@@ -762,11 +890,19 @@ priv fn on_local_model_exit(mut app: App, index: u64, binding: ApiBinding, statu
         app.connections[index].failure = true
         append_message(mut app.saved.projects[index], "status", "API binding returned an empty reply. Retry the prompt.")
     }
+    if !app.connections[index].failure {
+        let finish = app.connections[index].local_finish
+        let note = if app.connections[index].local_sse_had_data && finish.is_empty() {
+            "The stream ended without its end mark, so the reply may be incomplete."
+        } else { cut_off_note(finish) }
+        append_message(mut app.saved.projects[index], "status", note)
+    }
     if !binding.agentic {
         turn_end(mut app.saved.projects[index], mut app.connections[index])
         return
     }
     if app.connections[index].failure {
+        keep_partial_answer(binding, mut app.connections[index])
         finish_turn(mut app.saved.projects[index], mut app.connections[index])
         return
     }
@@ -776,7 +912,7 @@ priv fn on_local_model_exit(mut app: App, index: u64, binding: ApiBinding, statu
     app.connections[index].local_messages.push(LocalMessage {
         role: "assistant",
         content: app.connections[index].local_sse_text.clone(),
-        tool_calls: calls.clone()
+        tool_calls: sent_calls(calls)
     })
 
     if calls.is_empty() {
@@ -811,6 +947,13 @@ priv fn process_next_local_tool(mut app: App, index: u64, binding: ApiBinding) n
         if !tool_allowed(allowed, tc.name) {
             record_local_tool_result(mut app.saved.projects[index], mut app.connections[index], tc, "Denied: tool ${tc.name} is not enabled for this agent profile.")
             app.connections[index].local_active_call_idx += 1
+            continue
+        }
+        let broken = broken_call(tc)
+        if !broken.is_empty() {
+            record_local_tool_result(mut app.saved.projects[index], mut app.connections[index], tc, broken)
+            app.connections[index].local_active_call_idx += 1
+            if stopped_after_errors(mut app.saved.projects[index], mut app.connections[index]) { return }
             continue
         }
         if tc.name == "request_folder_access" {
@@ -863,8 +1006,8 @@ Reason: $reason", options: [
                 app.connections[index].local_waiting_approval = true
                 return
             }
-            spawn_local_shell_tool(mut app.saved.projects[index], mut app.connections[index], tc, cmd)
-            return
+            if spawn_local_shell_tool(mut app.saved.projects[index], mut app.connections[index], tc, cmd) { return }
+            continue
         }
         if tc.name == "delegate_agent" {
             if app.saved.projects[index].plan_mode {
@@ -896,28 +1039,33 @@ Reason: $reason", options: [
         }
         record_local_tool_result(mut app.saved.projects[index], mut app.connections[index], tc, result)
         app.connections[index].local_active_call_idx += 1
-        if app.connections[index].local_consecutive_errors >= 4 {
-            append_message(mut app.saved.projects[index], "status", "Stopped local loop after 4 consecutive tool errors.")
-            app.connections[index].failure = true
-            finish_turn(mut app.saved.projects[index], mut app.connections[index])
-            return
-        }
+        if stopped_after_errors(mut app.saved.projects[index], mut app.connections[index]) { return }
     }
     app.connections[index].local_pending_calls.clear()
     app.connections[index].local_active_call_idx = 0
     dispatch_local_model_step(mut app, index, binding)
 }
 
-priv fn spawn_local_shell_tool(mut project: Project, mut run: Connection, tc: LocalToolCall, cmd: str) needs { Desktop } {
+priv fn stopped_after_errors(mut project: Project, mut run: Connection) -> bool needs { Desktop, std.sys.Fs } {
+    if run.local_consecutive_errors < 4 { return false }
+    append_message(mut project, "status", "Stopped after 4 tool or command errors in a row.")
+    run.failure = true
+    finish_turn(mut project, mut run)
+    true
+}
+
+/// False when the command could not start; its call is answered then.
+priv fn spawn_local_shell_tool(mut project: Project, mut run: Connection, tc: LocalToolCall, cmd: str) -> bool needs { Desktop } {
     append_step(mut project, "run_command: $cmd", step_label("run_command", ""))
     run.local_tool_buf = ""
     let key = "localtool:${chat_id(project)}"
     if !spawn(key, project.root, "log", ["timeout", "120s", "/bin/sh", "-lc", cmd.clone()]) {
         record_local_tool_result(mut project, mut run, tc, "Error: could not spawn shell command.")
         run.local_active_call_idx += 1
-        return
+        return false
     }
     Desktop.end_input(std.bytes.of_str(key))
+    true
 }
 
 priv fn record_local_tool_result(mut project: Project, mut run: Connection, tc: LocalToolCall, result: str) {
@@ -948,25 +1096,20 @@ priv fn on_local_tool_exit(mut app: App, index: u64, binding: ApiBinding, status
     let output = app.connections[index].local_tool_buf.clone()
     app.connections[index].local_tool_buf = ""
     app.connections[index].checks.push("$cmd (exit $status)\n")
-    let summary = "exit=$status\n${excerpt(output, 8000)}"
+    let summary = "exit=$status\n${excerpt_ends(redact_export_text(output, ""), 8000)}"
     if status != "0" {
         app.connections[index].local_consecutive_errors += 1
     } else {
         app.connections[index].local_consecutive_errors = 0
     }
-    append_message(mut app.saved.projects[index], "tool", excerpt(summary, 4000))
+    append_message(mut app.saved.projects[index], "tool", excerpt_ends(summary, 4000))
     app.connections[index].local_messages.push(LocalMessage {
         role: "tool",
         tool_call_id: tc.id.clone(),
         content: move summary
     })
     app.connections[index].local_active_call_idx += 1
-    if app.connections[index].local_consecutive_errors >= 4 {
-        append_message(mut app.saved.projects[index], "status", "Stopped local loop after 4 consecutive command/tool errors.")
-        app.connections[index].failure = true
-        finish_turn(mut app.saved.projects[index], mut app.connections[index])
-        return
-    }
+    if !app.connections[index].cancelled && stopped_after_errors(mut app.saved.projects[index], mut app.connections[index]) { return }
     process_next_local_tool(mut app, index, binding)
 }
 
@@ -996,7 +1139,9 @@ priv fn resume_local_approval(mut app: App, index: u64, binding: ApiBinding, opt
         if option == "allow-session" {
             let _ok = app.connections[index].allowed.insert("run_command: $cmd")
         }
-        spawn_local_shell_tool(mut app.saved.projects[index], mut app.connections[index], tc, cmd)
+        if !spawn_local_shell_tool(mut app.saved.projects[index], mut app.connections[index], tc, cmd) {
+            process_next_local_tool(mut app, index, binding)
+        }
     } else {
         record_local_tool_result(mut app.saved.projects[index], mut app.connections[index], tc, "Denied: command was rejected by user policy.")
         app.connections[index].local_active_call_idx += 1

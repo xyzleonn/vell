@@ -1611,8 +1611,8 @@ test "compaction puts a held back lead into the conversation" {
     let big = "x".repeat(4000)
     for i in 0..10 { run.local_messages.push(LocalMessage { role: if i % 2 == 0 { "assistant" } else { "user" }, content: big.clone() }) }
     assert compact_local_messages(mut run.local_messages, 8192, local_tools_json_for(false, [], true))
-    restore_lead(mut run)
-    restore_lead(mut run)
+    restore_lead(mut run, "")
+    restore_lead(mut run, "")
     assert run.lead_seen.is_none()
     assert count_substring(run.local_messages[2].content, "rules and chat") == 1
 }
@@ -1857,4 +1857,168 @@ test "tool-free final requests keep history that only the full schema would disp
     assert !encode_local_request_body("fixture", msgs, "[]", true).contains("\"tool_choice\"")
     assert compact_local_messages(mut msgs, limit, full)
     assert msgs[3].content.len() < 1300
+}
+
+test "a reply cut off at the output limit cannot blank a file" {
+    provide { Desktop, std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("vell-cut-call")?
+        defer temp.close_quiet()
+        let path = std.path.join(temp.path(), "keep.txt")
+        std.sys.write_text(path, "PRECIOUS")?
+        let cut = LocalToolCall { id: "a", name: "write_file", arguments: "{\"path\":\"keep.txt\",\"content\":\"new te" }
+        assert broken_call(cut).starts_with("Error:")
+        assert broken_call(LocalToolCall { id: "a", name: "write_file", arguments: "{} {}" }).starts_with("Error:")
+        assert broken_call(LocalToolCall { id: "a", name: "write_file", arguments: "[]" }).starts_with("Error:")
+        assert broken_call(LocalToolCall { id: "a", name: "list_files", arguments: " {} " }).is_empty()
+        for raw in [cut.arguments.clone(), "{\"path\":\"keep.txt\"}", "{\"path\":\"keep.txt\",\"content\":null}", "{\"path\":\"keep.txt\",\"content\":7}"] {
+            assert local_tool_write_file(temp.path(), std.json.Cursor.new(std.bytes.of_str(raw)), false).starts_with("Error:")
+        }
+        for raw in ["{\"path\":\"keep.txt\",\"old_text\":\"PRECIOUS\",\"new_text\":\"re", "{\"path\":\"keep.txt\",\"old_text\":\"PRECIOUS\"}"] {
+            assert local_tool_edit_file(temp.path(), std.json.Cursor.new(std.bytes.of_str(raw)), false).starts_with("Error:")
+        }
+        assert std.sys.Fs.read_text(path)? == "PRECIOUS"
+        // Emptying a file on purpose still works.
+        let empty = std.bytes.of_str("{\"path\":\"keep.txt\",\"content\":\"\"}")
+        assert local_tool_write_file(temp.path(), std.json.Cursor.new(empty), false) == "Wrote keep.txt (0 bytes)."
+    }
+    // Servers parse the arguments of earlier calls again, so the history must not hold broken ones.
+    let kept = sent_calls([LocalToolCall { id: "a", name: "write_file", arguments: "{\"path\":" }, LocalToolCall { id: "b", name: "read_file", arguments: "{\"path\":\"x\"}" }])
+    assert kept[0].arguments == "{}" && kept[1].arguments == "{\"path\":\"x\"}"
+}
+
+test "every tool call has a result before the next question" {
+    let msgs: Vec<LocalMessage> = [
+        LocalMessage { role: "system", content: "s" }, LocalMessage { role: "user", content: "one" },
+        LocalMessage { role: "assistant", tool_calls: [LocalToolCall { id: "a", name: "read_file", arguments: "{}" }, LocalToolCall { id: "b", name: "run_command", arguments: "{}" }] },
+        LocalMessage { role: "tool", tool_call_id: "a", content: "read" }
+    ]
+    push_question(mut msgs, "two")
+    assert msgs.len() == 6
+    assert msgs[4].role == "tool" && msgs[4].tool_call_id == "b" && msgs[4].content.starts_with("Not run")
+    assert msgs[5].content == "two"
+    // Asking again after a turn that never got an answer.
+    push_question(mut msgs, "two")
+    assert msgs.len() == 6
+    push_question(mut msgs, "three")
+    assert msgs.len() == 7
+    let body = encode_local_messages_json(msgs)
+    assert count_substring(body, "\"role\":\"user\"") == 2
+    assert body.contains("\"content\":\"two\\n\\nthree\"")
+}
+
+test "a failed request keeps the lead that Vell's own history still holds" {
+    let project = Project { root: "/p", provider: "api:x", running: true, active_prompt: "q" }
+    let run = Connection { lead_seen: .Some("rules"), failure: true, local_holds_lead: true }
+    turn_end(mut project, mut run)
+    assert run.lead_seen.is_some()
+    run.local_holds_lead = false
+    turn_end(mut project, mut run)
+    assert run.lead_seen.is_none()
+}
+
+test "compaction keeps the running question and what earlier compactions knew" {
+    let msgs = read_turns(1)
+    let ask = "Second task. ${"detail ".repeat(60)}LAST-CONDITION"
+    msgs.push(LocalMessage { role: "assistant", content: "EARLY-FACT" })
+    msgs.push(LocalMessage { role: "user", content: ask.clone() })
+    for round in 0..3 {
+        for i in 0..6 {
+            msgs.push(LocalMessage { role: "assistant", tool_calls: [LocalToolCall { id: "r$round-$i", name: "read_file", arguments: "{\"path\":\"file-$round-$i\"}" }] })
+            msgs.push(LocalMessage { role: "tool", tool_call_id: "r$round-$i", content: "y".repeat(4000) })
+        }
+        assert compact_local_messages(mut msgs, 8192, "[]")
+        assert msgs[2].content.starts_with(COMPACTED)
+        assert msgs[3].content == ask
+        assert msgs[2].content.contains("EARLY-FACT")
+        // The newest folded step is there, however many came before it.
+        assert msgs[2].content.contains("file-$round-2")
+        assert msgs[2].content.len() < 4300
+    }
+}
+
+test "shortened results cost no lead" {
+    let run = Connection { lead_seen: .Some("rules"), lead_held: "rules" }
+    run.local_messages = read_turns(2)
+    let digest = compacted_digest(run.local_messages)
+    assert compact_local_messages(mut run.local_messages, 8192, "[]")
+    restore_lead(mut run, digest)
+    assert run.lead_seen.is_some()
+}
+
+test "one huge message is cut to fit the window" {
+    let msgs: Vec<LocalMessage> = [LocalMessage { role: "system", content: "s" }, LocalMessage { role: "user", content: "START ${"z".repeat(90000)} END" }]
+    assert compact_local_messages(mut msgs, 8192, "[]")
+    assert estimate_local_messages_tokens(msgs, "[]") < 8192 * 70 / 100
+    assert msgs[1].content.starts_with("START") && msgs[1].content.ends_with("END")
+    assert !compact_local_messages(mut msgs, 8192, "[]")
+}
+
+test "provider errors keep their words and a null error is none" {
+    let good = "\"choices\":[{\"message\":{\"content\":\"fine\"},\"finish_reason\":\"stop\"}]}"
+    for nothing in ["null", "false", "\"\""] {
+        let reply = extract_api_reply("openai", "{\"error\":$nothing,$good")
+        assert reply.text == "fine" && reply.error.is_empty() && reply.note.is_empty()
+    }
+    assert extract_api_reply("openai", "{\"error\":\"model 'x' not found\"}").error == "API error: model 'x' not found"
+    assert extract_api_reply("openai", "{\"error\":{\"code\":7}}").error.contains("7")
+    assert extract_api_reply("openai", "404 page not found").error.contains("404 page not found")
+    assert extract_api_reply("openai", "{\"detail\":\"Not Found\"}").error.contains("Not Found")
+    let run = Connection {}
+    assert parse_non_stream_openai_response("{\"error\":null,$good", mut run) == "fine" && !run.failure
+    assert parse_non_stream_openai_response("{\"error\":\"overloaded\"}", mut run) == "API error: overloaded" && run.failure
+    // The reason the provider gave comes before the exit code of the transport.
+    assert ended_api_reply("openai", "{\"error\":\"quota\"}", "22").error == "API error: quota"
+    assert ended_api_reply("openai", "{\"choices\":[{\"mess", "18").error.contains("curl 18")
+}
+
+test "a reply that was cut off says so" {
+    assert extract_api_reply("anthropic", "{\"content\":[{\"type\":\"text\",\"text\":\"half\"}],\"stop_reason\":\"max_tokens\"}").note.contains("output limit")
+    assert extract_api_reply("gemini", "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"half\"}]},\"finishReason\":\"MAX_TOKENS\"}]}").note.contains("output limit")
+    assert extract_api_reply("openai", "{\"choices\":[{\"message\":{\"content\":\"half\"},\"finish_reason\":\"length\"}]}").note.contains("output limit")
+    assert extract_api_reply("gemini", "{\"candidates\":[{\"finishReason\":\"SAFETY\"}]}").error.contains("SAFETY")
+    assert extract_api_reply("gemini", "{\"promptFeedback\":{\"blockReason\":\"OTHER\"}}").error.contains("OTHER")
+    assert extract_api_reply("anthropic", "{\"content\":[],\"stop_reason\":\"max_tokens\"}").error.contains("output limit")
+}
+
+test "a stream cannot size the tool list and reports why it ended" {
+    provide { Desktop } {
+        let project = Project { root: "/p" }
+        let run = Connection {}
+        on_openai_sse_line(mut project, mut run, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":4000000000,\"id\":\"x\",\"function\":{\"name\":\"read_file\"}}]}}]}")
+        assert run.local_sse_tool_calls.is_empty()
+        on_openai_sse_line(mut project, mut run, "data: {\"error\":null,\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}")
+        on_openai_sse_line(mut project, mut run, "data: [DONE]")
+        assert !run.failure && run.local_finish == "length"
+    }
+}
+
+test "a local server's window follows the server and never passes the chosen limit" {
+    let binding = ApiBinding { id: "x", label: "X", base_url: "http://127.0.0.1:8080/v1" }
+    assert binding_context_limit(binding) == 32768
+    binding.detected_context = 65536
+    assert binding_context_limit(binding) == 65536
+    binding.context_limit = 16384
+    assert binding_context_limit(binding) == 16384
+    binding.detected_context = 8192
+    assert binding_context_limit(binding) == 8192
+}
+
+test "a delegated agent's failure reaches the model that asked" {
+    let api = PendingDelegate { chat_key: "c", tool_call_id: "t", target_slug: "helper", provider: "api:x", is_api: true, req_dir: "" }
+    assert delegate_result(api, "openai", "{\"error\":{\"message\":\"quota exceeded\"}}", "0").contains("quota exceeded")
+    let cli = PendingDelegate { chat_key: "c", tool_call_id: "t", target_slug: "helper", provider: "codex", is_api: false, req_dir: "" }
+    let failed = delegate_result(cli, "", "partial words\nnot logged in", "1")
+    assert is_tool_error_result(failed) && failed.contains("not logged in")
+    assert !is_tool_error_result(delegate_result(cli, "", "All good", "0"))
+}
+
+test "long command output keeps its end" {
+    let text = "first line\n${"é".repeat(20000)}\nFAILED: the reason"
+    let short = excerpt_ends(text, 4000)
+    assert short.starts_with("first line") && short.ends_with("FAILED: the reason") && short.len() < 4100
+    assert excerpt_ends("small", 4000) == "small"
+    let buffer = ""
+    for _ in 0..40 { push_output(mut buffer, "x".repeat(4000)) }
+    push_output(mut buffer, "LAST")
+    assert buffer.len() < 70000 && buffer.ends_with("LAST")
 }

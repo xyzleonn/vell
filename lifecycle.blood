@@ -174,8 +174,8 @@ priv fn turn_end(mut project: Project, mut run: Connection) {
     run.prompt = ""
     run.images.clear()
     run.snapshot_phase = ""
-    // The agent may never have read this turn's lead.
-    if run.cancelled || run.failure { run.lead_seen = .None }
+    // The agent may never have read this turn's lead, unless the lead is in the history Vell sends itself.
+    if (run.cancelled || run.failure) && !run.local_holds_lead { run.lead_seen = .None }
     if run.cancelled {
         project.phase = "cancelled"
         append_message(mut project, "status", "Turn cancelled.")
@@ -412,6 +412,7 @@ priv fn launch_turn(mut app: App, index: u64, text: str) needs { Desktop, std.sy
     let rest = protected_prompt(parts.rest)
     app.connections[index].lead_seen = parts.seen.clone()
     app.connections[index].lead_held = redact_export_text(parts.held, "")
+    app.connections[index].local_holds_lead = false
     if provider.starts_with("api:") {
         append_message(mut app.saved.projects[index], "you", text)
         if find_binding(app.saved, provider) is .Some(binding) {

@@ -197,6 +197,20 @@ priv fn excerpt(value: str, limit: u64) -> str {
     "${value[0..end]}\n[truncated]"
 }
 
+/// Keeps a quarter from the start and the rest from the end: builds and tests report what failed last.
+priv fn excerpt_ends(value: str, limit: u64) -> str {
+    if value.len() <= limit { return value.clone() }
+    let head = value.floor_char_boundary(limit / 4)
+    let tail = value.floor_char_boundary(value.len() - (limit - limit / 4))
+    "${value[0..head]}\n[${tail - head} bytes left out]\n${value[tail..value.len()]}"
+}
+
+/// Collects command output without growing forever; the end always survives.
+priv fn push_output(mut buffer: str, data: str) {
+    buffer.push(data)
+    if buffer.len() > 64000 { buffer = excerpt_ends(buffer, 32000) }
+}
+
 priv fn patch_file(path: str, before: str, after: str) -> str {
     let old = before.lines()
     let new = after.lines()

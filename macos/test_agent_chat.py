@@ -105,7 +105,8 @@ def main(app):
         assert any(m['content'] == 'Streamed answer' for m in server.requests[2]['messages'])
         assert '[learn:' in prompts[0]
         assert prompts[1:3] == ['Fixture turn 2', 'Fixture turn 3']
-        assert '[learn:' in prompts[3], 'failed turns must invalidate the lead'
+        assert prompts[3].endswith('Fixture turn 3\n\nFixture turn 4'), 'the unanswered question joins the next one'
+        assert '[learn:' not in prompts[3] and '(oldest first)' not in prompts[3], 'the history already holds the lead'
         report = json.loads(result.stdout)
         assert report["limit"] == 128000
         assert report["outcomes"] == ['finished', 'finished', 'failed', 'failed', 'failed', 'finished']

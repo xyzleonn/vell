@@ -754,7 +754,9 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
         }
         "stop" => {
             app.saved.projects[index].queued.clear()
-            stop_agent(app.saved.projects[index], mut app.connections[index])
+            let was_busy = app.saved.projects[index].running
+            stop_agent(mut app.saved.projects[index], mut app.connections[index])
+            update_status(mut app, index, was_busy)
         }
         "unqueue" => {
             let at = request.u64_or("at", 0) ?? 0
@@ -1333,16 +1335,8 @@ priv fn child_event(mut app: App, op: str, key: str, data: str) needs {
             if op == "childExit" { explanation_done(mut app.saved.projects[index], mut app.connections[index], data) }
         }
         "localtool" => {
-            if op == "childLog" {
-                if app.connections[index].local_tool_buf.len() < 32000 {
-                    app.connections[index].local_tool_buf.push(data)
-                }
-                return
-            }
-            if op == "childError" {
-                if app.connections[index].local_tool_buf.len() < 32000 {
-                    app.connections[index].local_tool_buf.push(data)
-                }
+            if op == "childLog" || op == "childError" {
+                push_output(mut app.connections[index].local_tool_buf, data)
                 return
             }
             if op == "childExit" {
@@ -1367,7 +1361,7 @@ priv fn child_event(mut app: App, op: str, key: str, data: str) needs {
                 }
             }
             if op == "childLog" {
-                if app.connections[index].api_buffer.len() < 120000 {
+                if app.connections[index].api_buffer.len() < MAX_API_REPLY {
                     app.connections[index].api_buffer.push(data)
                 }
                 return
@@ -1384,13 +1378,15 @@ priv fn child_event(mut app: App, op: str, key: str, data: str) needs {
                         app.connections[index].api_buffer = ""
                         app.connections[index].stage = "ready"
                         app.connections[index].reported_usage = api_reply_usage(binding.protocol, raw)
-                        let reply = extract_api_reply(binding.protocol, raw)
-                        if data != "0" || !reply.error.is_empty() {
+                        let reply = ended_api_reply(binding.protocol, raw, data)
+                        if app.connections[index].cancelled {
+                            // turn_end says so.
+                        } else if !reply.error.is_empty() {
                             app.connections[index].failure = true
-                            let reason = if data != "0" { "API request exited ($data)." } else { reply.error.clone() }
-                            append_message(mut app.saved.projects[index], "status", reason)
+                            append_message(mut app.saved.projects[index], "status", reply.error)
                         } else {
                             append_message(mut app.saved.projects[index], "agent", reply.text)
+                            append_message(mut app.saved.projects[index], "status", reply.note)
                         }
                         turn_end(mut app.saved.projects[index], mut app.connections[index])
                         drain_turns(mut app)
