@@ -130,6 +130,29 @@ priv fn chat_action(mut app: App, op: str, key: str, data: str, request: std.jso
                 }
             }
         }
+        "archiveChat" => {
+            if project_index(app, key) is .Some(index) {
+                let archived = data == "1"
+                app.saved.projects[index].chat_archived = archived
+                if archived {
+                    app.saved.projects[index].chat_pinned = false
+                    if app.saved.selected == key {
+                        let owner = owner_id(app.saved.projects[index])
+                        let fallback = for p in app.saved.projects {
+                            if !p.chat_archived && owner_id(p) == owner { break chat_id(p) }
+                        } else {
+                            for p in app.saved.projects {
+                                if !p.chat_archived { break chat_id(p) }
+                            } else { "" }
+                        }
+                        if !fallback.is_empty() {
+                            select_chat(mut app, fallback)
+                            return
+                        }
+                    }
+                }
+            }
+        }
         _ => {}
     }
     persist(app)

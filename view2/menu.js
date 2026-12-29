@@ -55,7 +55,6 @@ function menu(anchor, rows, { point, up = false, end = false, role = "menu", nam
     if (event.newState !== "closed") return;
     dismiss.abort();
     if (openMenu === box) openMenu = null;
-    closedAt.set(anchor, performance.now());
     anchor.removeAttribute("data-open");
     if (anchor.hasAttribute("aria-expanded")) anchor.setAttribute("aria-expanded", "false");
     box.remove();
@@ -66,11 +65,13 @@ function menu(anchor, rows, { point, up = false, end = false, role = "menu", nam
   box.showPopover();
   const close = () => {
     dismiss.abort();
-    closedAt.set(anchor, performance.now());
     if (box.matches(":popover-open")) box.hidePopover();
   };
   document.addEventListener("pointerdown", event => {
-    if (!box.contains(event.target)) close();
+    if (!box.contains(event.target)) {
+      if (anchor.contains(event.target)) closedAt.set(anchor, performance.now());
+      close();
+    }
   }, { capture: true, signal: dismiss.signal });
   document.addEventListener("keydown", event => {
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }

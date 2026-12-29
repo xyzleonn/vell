@@ -5,7 +5,7 @@ namespace workbench
 priv fn ssh_allowed(op: str) -> bool {
     match op {
         "liveCosts" | "handoff" | "unifiedSearch" | "sshEnd" | "ready" | "select" | "find" | "fold" | "pinProject" | "pinChat" | "projectLook" | "uiPrefs" |
-        "newChat" | "branchChat" | "renameChat" | "chatColor" | "addCategory" | "removeCategory" | "moveChat" |
+        "newChat" | "branchChat" | "renameChat" | "chatColor" | "addCategory" | "removeCategory" | "moveChat" | "archiveChat" |
         "chatView" | "closeProject" | "usagePage" | "usageRate" | "bookmark" | "chapter" | "recap" | "agentStatus" | "provider" | "setModel" | "listModels" |
         "prompt" | "stop" | "unqueue" | "editQueued" | "resumeQueue" | "dismissRecovery" | "approvalDecision" |
         "fastMode" | "planMode" | "accessMode" | "full" | "newSession" | "clearMessages" | "compact" |

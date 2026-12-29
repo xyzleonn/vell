@@ -447,6 +447,7 @@ function actions() {
     add("Copy conversation as Markdown", () => act("exportMarkdown"));
     add("Push branch", async () => { if (await ask({ title: "Push this branch?", text: `${gits.get(model.selected)?.branch || "The current branch"} goes to origin.`, action: "Push" })) act("gitPush"); });
     add("Refresh model list", () => send("listModels", { data: item.provider }));
+    add(item.chat_archived ? "Unarchive chat" : "Archive chat", () => archiveAction(item).run());
     if (item.parent) add("Close chat", () => closeChat(item));
     add("Close project", () => closeChat(home, true), projectName(home));
   }

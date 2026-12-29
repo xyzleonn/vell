@@ -196,7 +196,9 @@ priv fn dispatch(mut app: App, request: std.json.Cursor) needs {
                     if !app.saved.projects[found].parent.is_empty() { return }
                     app.saved.projects[found].project_pinned = data == "1"
                 } else {
-                    app.saved.projects[found].chat_pinned = data == "1"
+                    let pinned = data == "1"
+                    app.saved.projects[found].chat_pinned = pinned
+                    if pinned { app.saved.projects[found].chat_archived = false }
                 }
                 persist(app)
                 render(mut app)
@@ -215,7 +217,7 @@ priv fn dispatch(mut app: App, request: std.json.Cursor) needs {
                 render(mut app)
             }
         }
-        "newChat" | "addCategory" | "removeCategory" | "renameChat" | "chatColor" | "moveChat" => chat_action(mut app, op, key, data, request)
+        "newChat" | "addCategory" | "removeCategory" | "renameChat" | "chatColor" | "moveChat" | "archiveChat" => chat_action(mut app, op, key, data, request)
         "select" => {
             if project_index(app, key).is_some() {
                 select_chat(mut app, key)

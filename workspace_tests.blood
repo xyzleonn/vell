@@ -2186,3 +2186,9 @@ test "audit regression: redaction, UTF-8 slicing, URL/model validation, Gemini e
     assert max_seq_id(12, "auto-5", "auto-") == 12
     assert max_seq_id(12, "other-99", "auto-") == 12
 }
+
+test "archiveChat field defaults and SSH allowlist" {
+    let p = Project { root: "/tmp/p", id: "/tmp/p" }
+    assert !p.chat_archived
+    assert ssh_allowed("archiveChat")
+}

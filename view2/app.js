@@ -103,20 +103,32 @@ function pinButton(item, project = false) {
   button.dataset.kind = project ? "project" : "chat";
   return button;
 }
+function archiveAction(item) {
+  const archived = Boolean(item.chat_archived);
+  return {
+    label: archived ? "Unarchive chat" : "Archive chat",
+    run: () => {
+      send("archiveChat", { key: idOf(item), data: archived ? "0" : "1" });
+      notice(archived ? "Chat restored." : "Chat archived. Find it under Archived.");
+    }
+  };
+}
 const sidebarProjects = () => model.projects.filter(p => !p.parent).sort((a, b) => b.project_pinned - a.project_pinned);
-const chatFilters = { all: "All chats", pinned: "Pinned", active: "Active", input: "Needs you" };
+const chatFilters = { all: "All chats", pinned: "Pinned", active: "Active", input: "Needs you", archived: "Archived" };
 let chatFilter = "all", pinsClosed = false;
 $("chat-filter").onclick = event => menu(event.currentTarget, Object.entries(chatFilters).map(([key, label]) => ({
   label, toggle: true, on: key === chatFilter, run: () => { chatFilter = key; drawSide(); }
 })), { name: "Filter chats" });
 function matchesFilter(item, owner) {
+  if (chatFilter === "archived") return Boolean(item.chat_archived);
+  if (item.chat_archived) return false;
   if (chatFilter === "pinned") return owner.project_pinned || item.chat_pinned;
   if (chatFilter === "active") return busy(item) || works.get(idOf(item))?.state === "waiting";
   if (chatFilter === "input") return works.get(idOf(item))?.state === "input";
   return true;
 }
 function drawSide() {
-  const key = JSON.stringify([chatFilter, pinsClosed, model.selected, model.projects.map(p => [idOf(p), p.project_pinned, p.chat_pinned, p.category, p.categories, p.chat_color, p.running, p.parent, p.root, p.label, p.icon, p.tint, nameOf(p), works.get(idOf(p))?.state, works.get(idOf(p))?.label])]);
+  const key = JSON.stringify([chatFilter, pinsClosed, model.selected, model.projects.map(p => [idOf(p), p.project_pinned, p.chat_pinned, p.chat_archived, p.category, p.categories, p.chat_color, p.running, p.parent, p.root, p.label, p.icon, p.tint, nameOf(p), works.get(idOf(p))?.state, works.get(idOf(p))?.label])]);
   if (key === sideKey) return;
   sideKey = key;
   const focused = document.activeElement?.closest("#chats") ? document.activeElement.dataset : null;
@@ -131,7 +143,7 @@ function drawSide() {
     if (work?.state) pick.append(el("span", { className: "mark " + work.state, title: work.label }, svg(statusIcons[work.state] || "chat"), work.state === "input" ? work.label : el("span", { className: "sr", textContent: work.label })));
     pick.dataset.key = own;
     if (on) pick.setAttribute("aria-current", "true");
-    const row = el("div", { className: on ? "chat on" : "chat", oncontextmenu: event => chatMenu(event, item) }, pick, pinButton(item));
+    const row = el("div", { className: on ? "chat on" : "chat", oncontextmenu: event => chatMenu(event, item) }, pick, ...(item.chat_archived ? [] : [pinButton(item)]));
     if (item.chat_color) {
       const dot = el("span", { className: "label-dot", title: item.chat_color, ariaLabel: item.chat_color });
       dot.dataset.tint = item.chat_color;
@@ -199,7 +211,7 @@ function newChat(owner) {
   const unused = model.projects.find(p => {
     const key = idOf(p);
     const draft = key === shown ? $("input").value : drafts.get(key) ?? p.draft;
-    return (p.parent || key) === home && p.root === root && !begun(p) && !busy(p)
+    return (p.parent || key) === home && p.root === root && !p.chat_archived && !begun(p) && !busy(p)
       && !draft && !files.get(key)?.length && !p.recovery && !p.branched_from;
   });
   if (unused) select(idOf(unused));
@@ -228,10 +240,11 @@ function organizeChat(item, color = false) {
 }
 function chatMenu(event, item) {
   event.preventDefault();
-  menu(event.currentTarget.querySelector(".pick"), [{ label: "Rename", run: () => renameChat(item) }, pinAction(item),
+  menu(event.currentTarget.querySelector(".pick"), [{ label: "Rename", run: () => renameChat(item) }, !item.chat_archived && pinAction(item),
     { label: "Move to folder", run: () => organizeChat(item) },
     { label: "Color label", run: () => organizeChat(item, true) },
     { label: "Open in split", run: () => openSplit(item) },
+    archiveAction(item),
     item.parent && { label: "Close chat", danger: true, run: () => closeChat(item) }].filter(Boolean), { point: spot(event), name: nameOf(item) });
 }
 function projectMenu(event, owner) {

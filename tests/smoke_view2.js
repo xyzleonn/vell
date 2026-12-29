@@ -683,6 +683,34 @@ async function smoke() {
   document.querySelector(".ask input").value = "Renamed here";
   document.querySelector(".ask [type=submit]").click();
   await wait(() => $("title").textContent === "Renamed here", "The chat was not renamed");
+
+  // Archive and restore a chat via context menu and Archived filter
+  const archiveTarget = $("chats").querySelector(".chat.on");
+  archiveTarget.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 2, clientX: 40, clientY: 160 }));
+  archiveTarget.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 40, clientY: 160 }));
+  archiveTarget.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, button: 2, clientX: 40, clientY: 160 }));
+  const archiveItem = [...openMenu.querySelectorAll(".item")].find(n => n.textContent.includes("Archive chat"));
+  check(archiveItem, "Archive chat missing from context menu");
+  archiveItem.click();
+  await wait(() => {
+    const p = model.projects.find(x => idOf(x) === a);
+    return p?.chat_archived && !p.chat_pinned && model.selected === b;
+  }, "Chat was not archived or selection did not switch");
+  check(![...$("chats").querySelectorAll(".pick")].some(n => n.dataset.key === a), "Archived chat still shown in All chats");
+  $("chat-filter").click();
+  [...openMenu.querySelectorAll(".item")].find(n => n.textContent.includes("Archived")).click();
+  await wait(() => [...$("chats").querySelectorAll(".pick")].some(n => n.dataset.key === a), "Archived chat not shown under Archived filter");
+  const archivedRow = [...$("chats").querySelectorAll(".chat")].find(n => n.querySelector(".pick")?.dataset.key === a);
+  archivedRow.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 40, clientY: 160 }));
+  [...openMenu.querySelectorAll(".item")].find(n => n.textContent.includes("Unarchive chat")).click();
+  await wait(() => !model.projects.find(p => idOf(p) === a)?.chat_archived, "Chat was not unarchived");
+  send("pinChat", { key: a, data: "1" });
+  await wait(() => model.projects.find(p => idOf(p) === a)?.chat_pinned, "Could not re-pin chat");
+  $("chat-filter").click();
+  [...openMenu.querySelectorAll(".item")].find(n => n.textContent.includes("All chats")).click();
+  select(a);
+  await wait(() => shown === a, "Could not reselect restored chat");
+
   const scope = $("scope").previousElementSibling;
   check(scope.matches("button.select") && document.querySelectorAll("select:not([hidden])").length === 0, "A native dropdown is left");
 
