@@ -44,7 +44,7 @@ typedef struct {
     char *key;
     int input, output, error;
     guint input_id, output_id, error_id, child_id, stop_id;
-    bool terminal, lines, close_input;
+    bool terminal, lines, close_input, skipping_line;
     GString *line;
     GByteArray *pending;
     size_t pending_pos;
@@ -91,7 +91,7 @@ static gboolean close_on_signal(gpointer unused) {
     return G_SOURCE_REMOVE;
 }
 
-static void event(const char *op, const char *key, const char *data, size_t length) {
+static char *encode_event(const char *op, const char *key, const char *data, size_t length) {
     g_autoptr(JsonBuilder) builder = json_builder_new();
     json_builder_begin_object(builder);
     json_builder_set_member_name(builder, "op");
@@ -103,7 +103,11 @@ static void event(const char *op, const char *key, const char *data, size_t leng
     json_builder_add_string_value(builder, value);
     json_builder_end_object(builder);
     g_autoptr(JsonNode) root = json_builder_get_root(builder);
-    g_queue_push_tail(&events, json_to_string(root, FALSE));
+    return json_to_string(root, FALSE);
+}
+
+static void event(const char *op, const char *key, const char *data, size_t length) {
+    g_queue_push_tail(&events, encode_event(op, key, data, length));
 }
 
 #include "ssh-backend.inc"
@@ -860,34 +864,13 @@ void bw_choose(const char *purpose, size_t length) {
 #include "macos/desktop.inc"
 #endif
 #include "ssh-picker.inc"
+#include "provider-lines.inc"
 static void deliver(Child *child, int fd, const char *data, size_t length) {
     if (child->terminal) {
         g_autofree char *encoded = g_base64_encode((const guchar *)data, length);
         event("terminalData", child->key, encoded, strlen(encoded));
     } else if (child->lines && fd == child->output) {
-        g_string_append_len(child->line, data, length);
-        size_t pos = 0;
-        const char *str = child->line->str;
-        size_t len = child->line->len;
-        while (pos < len) {
-            const char *end = memchr(str + pos, '\n', len - pos);
-            if (!end) break;
-            size_t size = (size_t)(end - (str + pos));
-            if (size > MAX_EVENT / 2) {
-                g_string_truncate(child->line, 0);
-                event("childError", child->key, "Provider message exceeded the limit.", 36);
-                if (kill(-child->pid, SIGTERM) < 0 && errno == ESRCH) kill(child->pid, SIGTERM);
-                return;
-            }
-            event("childLine", child->key, str + pos, size);
-            pos += size + 1;
-        }
-        if (pos > 0) g_string_erase(child->line, 0, pos);
-        if (child->line->len > MAX_EVENT / 2) {
-            g_string_truncate(child->line, 0);
-            event("childError", child->key, "Provider message exceeded the limit.", 36);
-            if (kill(-child->pid, SIGTERM) < 0 && errno == ESRCH) kill(child->pid, SIGTERM);
-        }
+        provider_bytes(child, data, length);
     } else {
         const char *op = child->lines ? "childError" : "childLog";
         event(op, child->key, data, length);
@@ -915,7 +898,7 @@ static gboolean read_child(gint fd, GIOCondition condition, gpointer data) {
     if (total > 0) deliver(child, fd, buffer, total);
     if (eof) {
         if (child->lines && fd == child->output && child->line->len) {
-            event("childLine", child->key, child->line->str, child->line->len);
+            provider_line(child);
             g_string_truncate(child->line, 0);
         }
         if (fd == child->output) child->output_id = 0;

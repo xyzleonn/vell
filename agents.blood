@@ -1025,7 +1025,7 @@ priv fn on_codex(mut project: Project, mut run: Connection, mut catalogs: Vec<Pr
             } }
             let config = "\"cwd\":$cwd,$codex_policy$model_part"
             if project.session.is_empty() { rpc(key, 2, "thread/start", "{$config}") }
-            else { rpc(key, 2, "thread/resume", "{\"threadId\":${quote(project.session)},$config}") }
+            else { rpc(key, 2, "thread/resume", "{\"excludeTurns\":true,\"threadId\":${quote(project.session)},$config}") }
         }
         2 => {
             project.session = property(field(result, "thread"), "id")

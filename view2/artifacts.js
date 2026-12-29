@@ -34,7 +34,10 @@ function artifactCard(path, source) {
     toggle.textContent = "Preview";
   }
   function preview() {
-    if (active) {
+    if (/\.svg$/i.test(name)) {
+      stage.replaceChildren(el("img", { alt: name, src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(source) }));
+      toggle.textContent = "Code";
+    } else if (active) {
       const frame = el("iframe", { title: name, src: "artifact.html", referrerPolicy: "no-referrer" });
       frame.setAttribute("sandbox", "allow-scripts");
       frame.setAttribute("allow", "camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'");
@@ -83,7 +86,7 @@ function artifactCard(path, source) {
   }
   const toggle = action("Preview", () => {
     if (file && !url) load();
-    else if (stage.querySelector("iframe")) showCode();
+    else if (active && stage.querySelector("iframe,img")) showCode();
     else if (stage.querySelector("img,video,audio")) {
       stage.replaceChildren();
       toggle.textContent = "Preview";
@@ -91,21 +94,23 @@ function artifactCard(path, source) {
   });
   const inspect = action("Code", () => load(true));
   inspect.hidden = !file || !active;
-  const reload = action("Reload", () => load(active && !stage.querySelector("iframe")));
+  const reload = action("Reload", () => load(active && !stage.querySelector("iframe,img")));
   reload.hidden = true;
   const expand = action("Expand", () => {
     const full = card.classList.toggle("expanded");
     expand.textContent = full ? "Restore" : "Expand";
     expand.setAttribute("aria-expanded", String(full));
     syncFrame();
-    if (full) expand.focus();
-  });
-  card.addEventListener("keydown", event => {
-    if (event.key === "Escape" && card.classList.contains("expanded")) {
-      event.stopPropagation();
-      expand.click();
+    if (full) {
+      card.popover = "manual";
+      card.showPopover();
+    } else {
+      card.hidePopover();
+      card.removeAttribute("popover");
     }
+    expand.focus({ preventScroll: true });
   });
+  expand.className = "expand-preview";
   const save = action("Save", () => {
     if (!encoded) {
       const reader = new FileReader();
@@ -117,3 +122,27 @@ function artifactCard(path, source) {
   if (!file) showCode();
   return card;
 }
+
+document.addEventListener("click", event => {
+  const card = document.querySelector(".artifact.expanded");
+  if (!card || !event.detail) return;
+  const r = card.getBoundingClientRect();
+  if (event.clientX >= r.left && event.clientX <= r.right && event.clientY >= r.top && event.clientY <= r.bottom) return;
+  event.preventDefault();
+  event.stopPropagation();
+  card.querySelector(".expand-preview").click();
+}, true);
+window.addEventListener("message", event => {
+  const card = document.querySelector(".artifact.expanded");
+  if (card && event.data === "vell:restore" && event.source === card.querySelector("iframe")?.contentWindow)
+    card.querySelector(".expand-preview").click();
+});
+
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape") return;
+  const restore = document.querySelector(".artifact.expanded .expand-preview");
+  if (!restore) return;
+  event.preventDefault();
+  event.stopPropagation();
+  restore.click();
+}, true);

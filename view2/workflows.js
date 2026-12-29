@@ -446,7 +446,24 @@ $("file-save").onclick = () => {
   $("file-body").readOnly = $("file-save").disabled = true;
   send("workspaceSave", { chat: key, path, content, expected });
 };
+let linkedFile = null;
+function openLinkedFile(path, line) {
+  linkedFile = { key: model.selected, path, line };
+  $("linked-path").textContent = path;
+  $("linked-content").textContent = "Loading…";
+  showPanel("linked-file");
+  act("workspaceRead", { path, preview: true });
+}
 function receiveFile(message) {
+  if (linkedFile?.key === message.key && linkedFile.path === message.tab) {
+    const body = $("linked-content");
+    if (message.kind === "fileImage") body.replaceChildren(imageButton(message.data, message.tab));
+    else {
+      const text = el("textarea", { readOnly: true, value: message.data, ariaLabel: message.tab });
+      body.replaceChildren(text);
+      if (linkedFile.line && panel === "linked-file" && !$("rpanel").hidden) selectLine(text, linkedFile.line);
+    }
+  }
   if (!editor || editor.key !== message.key || editor.path !== message.tab) return;
   editor.pending = $("file-body").readOnly = false;
   if (message.kind === "fileError") {

@@ -786,6 +786,12 @@ test "task lists from the agents replace and update each other" {
     assert !all_tasks_done(project.tasks)
     update_task(mut project, "2", "completed", "")
     assert all_tasks_done(project.tasks)
+    let completed = Connection {}
+    turn_end(mut project, mut completed)
+    assert project.offer_archive
+    completed.failure = true
+    turn_end(mut project, mut completed)
+    assert !project.offer_archive
     let app = App { saved: Saved { projects: [project] }, connections: [Connection {}], state_file: "", state_root: "" }
     turn_begin(mut app, 0, "next prompt")
     assert app.saved.projects[0].tasks.is_empty()

@@ -132,6 +132,9 @@ function openPanel(tab, takeFocus = true) {
   if (tab === "notes") { switchNotes(); if (takeFocus) $("notes-text").focus(); }
 }
 function switchPanel() {
+  linkedFile = null;
+  $("linked-path").textContent = "Select a file link in chat";
+  $("linked-content").replaceChildren();
   termAsk = null;
   // Hiding the old shell would drop the keyboard; it goes to the message box, never into another shell.
   if ($("term").contains(document.activeElement)) {

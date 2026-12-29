@@ -315,7 +315,70 @@ const hints = {
   soul: "How agents should think and talk."
 };
 let tab = "general", design = "", docDirty = false;
+const designPicker = $("design-files"), designDrop = $("design-import");
+let importVersion = 0;
+async function importDesign(files) {
+  const editor = $("doc-text"), status = $("doc-state");
+  if (!files.length || tab !== "design" || editor.disabled) return;
+  const version = ++importVersion;
+  status.textContent = "Reading design files…";
+  try {
+    const parts = [];
+    let bytes = 0;
+    for (const file of files) {
+      if (!/\.(md|markdown|txt|css|html?)$/i.test(file.name)) throw Error("Choose Markdown, TXT, CSS or HTML files.");
+      bytes += file.size;
+      if (bytes > 8 * 1024 * 1024) throw Error("Choose up to 8 MiB at a time.");
+      let text = new TextDecoder("utf-8", {fatal:true}).decode(await file.arrayBuffer());
+      if (version !== importVersion) return;
+      if (text.includes("\0")) throw Error("Choose UTF-8 text files.");
+      if (/\.html?$/i.test(file.name)) {
+        // Template contents stay inert. Never insert imported markup into the view.
+        const template = document.createElement("template");
+        template.innerHTML = text;
+        const root = template.content;
+        root.querySelectorAll("style,script,noscript,svg,iframe,title,[hidden]").forEach(node => node.remove());
+        root.querySelectorAll("br,p,li,div,section,article,h1,h2,h3,h4,h5,h6,pre,code").forEach(node => node.after("\n"));
+        text = root.textContent.replace(/\n{3,}/g, "\n\n");
+      }
+      if (!text.trim()) throw Error("A file has no design text. Choose another file.");
+      parts.push(text.trimEnd());
+    }
+    const value = [editor.value, ...parts].filter(Boolean).join("\n\n");
+    if (value.length > editor.maxLength) throw Error("Import exceeds 32,000 characters. Shorten the design or choose fewer files.");
+    editor.value = value;
+    editor.dispatchEvent(new Event("input"));
+    status.textContent = "Added to draft. " + (new TextEncoder().encode(value.trim()).length > 6000 ? "Agents read only the first 6,000 bytes." : "Review before saving.");
+    editor.focus();
+  } catch (error) {
+    if (version === importVersion) status.textContent = error instanceof TypeError || error instanceof DOMException
+      ? "Could not read the file. Choose a UTF-8 text file." : error.message;
+  }
+}
+designDrop.onclick = () => designPicker.click();
+designPicker.onchange = () => {
+  importDesign([...designPicker.files]);
+  designPicker.value = "";
+};
+$("tab-doc").addEventListener("dragover", event => {
+  if (tab !== "design" || !event.dataTransfer.types.includes("Files")) return;
+  event.preventDefault();
+  designDrop.classList.add("dragging");
+});
+$("tab-doc").addEventListener("dragleave", event => {
+  if (!$("tab-doc").contains(event.relatedTarget)) designDrop.classList.remove("dragging");
+});
+$("tab-doc").addEventListener("drop", event => {
+  designDrop.classList.remove("dragging");
+  if (tab !== "design" || !event.dataTransfer.files.length) return;
+  event.preventDefault();
+  importDesign([...event.dataTransfer.files]);
+});
+$("settings").addEventListener("close", () => { ++importVersion; });
 function showTab(next) {
+  ++importVersion;
+  designDrop.disabled = true;
+  designDrop.classList.remove("dragging");
   saveDoc();
   $("settings-body").scrollTop = 0;
   tab = next;
@@ -346,6 +409,8 @@ function drawDoc(page) {
   lastDesigns = page.designs;
   if ($("look").open) fillDesigns($("look-design").value);
   if (page.doc !== tab) return;
+  ++importVersion;
+  designDrop.disabled = false;
   design = page.design;
   $("doc-text").disabled = false;
   if (!docDirty) $("doc-text").value = page.text;
@@ -353,7 +418,7 @@ function drawDoc(page) {
   $("doc-text").title = page.path;
   $("design-delete").hidden = tab !== "design" || !design;
   $("design-list").replaceChildren(...["", ...page.designs].map(name => el("button", { type: "button", textContent: name || "Global", ariaPressed: String(name === design),
-    onclick: () => { saveDoc(); $("doc-text").disabled = true; send("docRead", { doc: "design", design: name }); } })));
+    onclick: () => { ++importVersion; saveDoc(); $("doc-text").disabled = true; designDrop.disabled = true; $("doc-state").textContent = ""; send("docRead", { doc: "design", design: name }); } })));
 }
 for (const button of $("tabs").children) button.onclick = () => showTab(button.dataset.tab);
 $("tabs").onkeydown = event => {

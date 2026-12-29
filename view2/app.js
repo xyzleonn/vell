@@ -238,6 +238,17 @@ function organizeChat(item, color = false) {
   const rect = anchor.getBoundingClientRect();
   menu(anchor, rows, { point: { x: rect.left, y: rect.bottom }, name: color ? "Color label" : "Move to folder" });
 }
+function archiveChat(item, action) {
+  const key = idOf(item);
+  send("archiveChat", { key, data: action });
+  if (action === "archive" && key === model.selected) {
+    const next = model.projects.find(p => !p.chat_archived && idOf(p) !== key && p.root === item.root);
+    if (next) select(idOf(next));
+    else chatFilter = "archived";
+  } else if (action === "restore") chatFilter = "all";
+}
+$("archive-yes").onclick = () => archiveChat(chat(), "archive");
+$("archive-no").onclick = () => archiveChat(chat(), "keep");
 function chatMenu(event, item) {
   event.preventDefault();
   menu(event.currentTarget.querySelector(".pick"), [{ label: "Rename", run: () => renameChat(item) }, !item.chat_archived && pinAction(item),
@@ -680,7 +691,14 @@ function drawApproval(next) {
 }
 
 /* Composer */
-function grow() { const box = $("input"); box.style.height = "auto"; box.style.height = box.scrollHeight + "px"; }
+function grow() {
+  const box = $("input");
+  if (CSS.supports("field-sizing", "content")) return;
+  const top = box.scrollTop;
+  box.style.height = "auto";
+  box.style.height = box.scrollHeight + "px";
+  box.scrollTop = top;
+}
 // Reflow drafts when a panel, the sidebar or the preferred font size changes.
 let draftWidth = 0;
 new ResizeObserver(([entry]) => {
@@ -702,7 +720,7 @@ function imageButton(src, name) {
       el("button", { className: "only", ariaLabel: "Close image", onclick: () => viewer.close() }, svg("close")),
       el("img", { alt: name, src }));
     viewer.setAttribute("closedby", "any");
-    viewer.onclose = () => viewer.remove();
+    viewer.onclose = () => { viewer.remove(); syncFrame(); };
     if (!("closedBy" in HTMLDialogElement.prototype)) {
       let downOut = false;
       const out = e => { const r = viewer.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
@@ -711,6 +729,7 @@ function imageButton(src, name) {
     }
     document.body.append(viewer);
     viewer.showModal();
+    syncFrame();
   };
   return button;
 }
@@ -1159,6 +1178,7 @@ function drawState() {
     checkLimits(true);
   }
   $("title").textContent = nameOf(item);
+  $("archive-choice").hidden = !item.offer_archive || item.chat_archived || busy(item) || !!item.queued?.length;
   drawHabit();
   drawLearn();
   const home = homeOf(item), nextCrumb = [home?.icon || "folder", home?.tint || "", projectName(item)].join("\0");

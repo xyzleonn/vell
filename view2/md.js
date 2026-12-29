@@ -16,15 +16,28 @@ function inline(parent, text, ownerRoot = chat()?.root, chatKey = "", artifacts 
     if (m[1] !== undefined) parent.append(el("code", { textContent: m[1] }));
     else if (m[2] !== undefined) parent.append(inline(el("strong"), m[2], ownerRoot, chatKey, artifacts));
     else {
-      let path = m[4];
+      const target = m[4];
+      if (/^https?:\/\//i.test(target)) {
+        parent.append(el("button", { type: "button", className: "link", title: target,
+          textContent: m[3] || target, onclick: () => {
+            showPanel("browser");
+            browserTab(false);
+            $("url").value = target;
+            $("address").requestSubmit();
+          } }));
+        last = m.index + m[0].length;
+        continue;
+      }
+      const line = Number(target.match(/#L(\d+)/)?.[1]) || 0;
+      let path = target.split(/[?#]/)[0].replace(/^file:\/\/\//, "/");
       try { path = decodeURIComponent(path); } catch {}
       if (root && path.startsWith(root)) path = path.slice(root.length);
       if (artifacts && artifactPath(path)) {
         parent.append(artifactCard(path.replace(/^(?:\.\/)+/, ""), null));
-      } else if (/\.(png|jpe?g|gif|webp)$/i.test(path) && !/^(?:\/|[a-z]+:)/i.test(path) && !path.split("/").includes("..")) {
-        const clean = path.replace(/^\.\//, "");
+      } else if (path && !/^(?:\/|[\w+.-]+:)/i.test(path) && !/[\\\x00-\x1f]/.test(path) && !path.split("/").some(part => ["..", ".git"].includes(part))) {
+        const clean = path.replace(/^(?:\.\/)+/, "");
         parent.append(el("button", { type: "button", className: "link", title: path,
-          textContent: m[3] || path, onclick: () => openWorkspaceFiles(clean, 0, chatKey) }));
+          textContent: m[3] || path, onclick: () => m[0].startsWith("![") ? openWorkspaceFiles(clean, 0, chatKey) : openLinkedFile(clean, line) }));
       } else parent.append(inline(el("span", { className: "link", title: m[4] }), m[3] || m[4], ownerRoot, chatKey, artifacts));
     }
     last = m.index + m[0].length;

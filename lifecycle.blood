@@ -151,6 +151,8 @@ priv fn turn_begin(mut app: App, index: u64, text: str) {
     app.saved.projects[index].worked_secs = 0
     app.saved.projects[index].active_prompt = text.clone()
     app.saved.projects[index].attention = ""
+    app.saved.projects[index].offer_archive = false
+    app.saved.projects[index].chat_archived = false
     app.saved.projects[index].tasks.clear()
     app.connections[index].decisions.clear()
     if app.saved.projects[index].recovery == text { app.saved.projects[index].recovery = "" }
@@ -170,6 +172,7 @@ priv fn turn_end(mut project: Project, mut run: Connection) {
     if project.started_at > 0 { project.worked_secs = run.now - std.num.min(run.now, project.started_at) }
     project.started_at = 0
     project.finished_at = run.now
+    project.offer_archive = !run.cancelled && !run.failure && all_tasks_done(project.tasks) && project.queued.is_empty()
     run.approvals.clear()
     run.prompt = ""
     run.images.clear()

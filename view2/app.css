@@ -835,6 +835,8 @@ button:active:not(:disabled) { scale: .96; }
 #doc-state { flex: 1; font-size: .8125rem; color: var(--faint); }
 #design-delete { color: var(--red); font-size: .875rem; }
 #designs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); justify-content: space-between; }
+#design-import { width: 100%; height: auto; padding: var(--s4); white-space: normal; border-style: dashed; }
+#design-import.dragging { background: var(--hover); outline: 2px solid var(--accent); }
 #design-list { display: flex; flex-wrap: wrap; gap: var(--s2); }
 #design-list button { height: 1.75rem; font-size: .875rem; color: var(--muted); border: var(--frame-width) solid var(--line); }
 #design-list [aria-pressed="true"] { background: var(--on); color: var(--text); }
@@ -1097,7 +1099,7 @@ svg.logo { fill: currentColor; stroke: none; fill-rule: evenodd; }
 #chips .image-preview { width: 3rem; height: 3rem; flex: none; }
 .image-preview img { display: block; width: 100%; height: 100%; object-fit: contain; }
 #file-image .image-preview { width: 100%; height: 36vh; }
-.image-viewer img { display: block; width: 90vw; height: 86vh; object-fit: contain; }
+.image-viewer img { display: block; max-width: min(76vw, 58rem); max-height: 70vh; object-fit: contain; }
 .image-viewer button { position: absolute; top: var(--s4); right: var(--s4); background: var(--pop); }
 #file-body { height: 36vh; font: .9375rem/1.5 var(--mono); white-space: pre; overflow: auto; }
 #file-path, #ssh-message, #file-result { overflow-wrap: anywhere; }
@@ -1136,8 +1138,19 @@ svg.logo { fill: currentColor; stroke: none; fill-rule: evenodd; }
 .artifact-stage .code { border: 0; border-radius: 0; }
 .artifact-stage :is(iframe,video,img,audio) { display: block; width: 100%; max-height: 60vh; object-fit: contain; border: 0; }
 .artifact-stage iframe { height: min(60vh, 32rem); background: white; }
-.artifact.expanded { position: fixed; inset: 0; margin: 0; border-radius: 0; z-index: 100; display: flex; flex-direction: column; box-shadow: 0 0 0 100vmax var(--veil); }
+.artifact.expanded { position: fixed; inset: 0; width: 90vw; height: 88vh; margin: auto; padding: 0; color: var(--text); z-index: 100; display: flex; flex-direction: column; box-shadow: 0 0 0 100vmax var(--veil); }
 .artifact.expanded .artifact-stage { flex: 1; max-height: none; }
 .artifact.expanded :is(iframe,video,img) { height: 100%; max-height: none; }
-.artifact-stage .artifact-zoom { display: block; width: 100%; padding: 0; cursor: zoom-in; }
+.artifact-stage .artifact-zoom { display: block; height: auto; width: 100%; padding: 0; cursor: zoom-in; }
 .artifact-stage .artifact-zoom.actual, .artifact-stage .artifact-zoom.actual img { width: auto; height: auto; max-width: none; max-height: none; cursor: zoom-out; }
+#input { field-sizing: content; min-height: calc(1lh + var(--s7) + var(--s2)); }
+#archive-choice { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s3); padding: var(--s4); background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); }
+#archive-choice span { flex: 1 1 12rem; }
+button.link { display: inline; padding: 0; height: auto; white-space: normal; overflow-wrap: anywhere; text-align: inherit; }
+button.link:hover { text-decoration: underline; }
+#linked-file { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: var(--s5); gap: var(--s4); }
+#linked-path { overflow-wrap: anywhere; }
+#linked-content { flex: 1; min-height: 0; overflow: auto; }
+#linked-content textarea, #linked-content .image-preview { width: 100%; height: 100%; resize: none; font-family: var(--mono); }
+.artifact.expanded .artifact-zoom { height: 100%; }
+.image-viewer { width: fit-content; height: fit-content; }

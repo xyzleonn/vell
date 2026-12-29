@@ -190,6 +190,18 @@ priv fn dispatch(mut app: App, request: std.json.Cursor) needs {
         }
         "saveAnimation" => save_animation(mut app, request)
         "deleteAnimation" => delete_animation(mut app, key)
+        "archiveChat" => {
+            if project_index(app, key) is .Some(found) {
+                app.saved.projects[found].offer_archive = false
+                if data == "keep" {
+                    persist(app)
+                    render(mut app)
+                } else {
+                    let archive_flag = if data == "1" || data == "archive" { "1" } else { "0" }
+                    chat_action(mut app, op, key, archive_flag, request)
+                }
+            }
+        }
         "pinProject" | "pinChat" => {
             if project_index(app, key) is .Some(found) {
                 if op == "pinProject" {
@@ -217,7 +229,7 @@ priv fn dispatch(mut app: App, request: std.json.Cursor) needs {
                 render(mut app)
             }
         }
-        "newChat" | "addCategory" | "removeCategory" | "renameChat" | "chatColor" | "moveChat" | "archiveChat" => chat_action(mut app, op, key, data, request)
+        "newChat" | "addCategory" | "removeCategory" | "renameChat" | "chatColor" | "moveChat" => chat_action(mut app, op, key, data, request)
         "select" => {
             if project_index(app, key).is_some() {
                 select_chat(mut app, key)

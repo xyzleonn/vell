@@ -192,6 +192,7 @@ priv struct Project {
     project_pinned: bool = false
     chat_pinned: bool = false
     chat_archived: bool = false
+    offer_archive: bool = false
     chat_color: str = ""
     git_points: Vec<GitPoint> = []
     id: str = ""

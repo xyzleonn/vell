@@ -59,6 +59,7 @@
           <div id="limit" role="status" hidden><span></span><button type="button" id="limit-switch" class="outline"></button><button type="button" id="limit-close" class="only" data-icon="close" aria-label="Dismiss"></button></div>
           <div id="habit" role="status" hidden><span></span><button type="button" id="habit-yes" class="outline">Make it a skill</button><button type="button" id="habit-no" class="only" data-icon="close" aria-label="No, do not ask again" title="No, do not ask again"></button></div>
           <div id="learn" role="status" hidden><span></span><button type="button" id="learn-yes" class="outline">Save word</button><button type="button" id="learn-no" class="only" data-icon="close" aria-label="Do not save" title="Do not save"></button></div>
+          <div id="archive-choice" role="status" hidden><span>Goal complete. Archive this chat?</span><button id="archive-no">Keep open</button><button class="outline" id="archive-yes">Archive</button></div>
           <form id="composer">
             <div id="suggest" role="listbox" aria-label="Suggestions" hidden></div>
             <div id="chips" hidden></div>
@@ -122,6 +123,7 @@
           <button type="button" role="tab" data-panel="diff" aria-controls="diff">Changes</button>
           <button type="button" role="tab" data-panel="term" aria-controls="term">Terminal</button>
           <button type="button" role="tab" data-panel="browser" aria-controls="browser">Browser</button>
+          <button type="button" role="tab" data-panel="linked-file" aria-controls="linked-file">File</button>
           <button type="button" role="tab" data-panel="ctx" aria-controls="ctx">Context</button>
           <button type="button" role="tab" data-panel="notes" aria-controls="notes">Notes</button>
           <button type="button" role="tab" data-panel="board" aria-controls="board">Tasks</button>
@@ -191,6 +193,7 @@
         <div id="board-list"></div>
       </section>
       <section id="ctx" aria-label="Context" hidden></section>
+      <section id="linked-file" hidden><strong id="linked-path">Select a file link in chat</strong><div id="linked-content"></div></section>
       <section id="notes" aria-label="Notes" hidden>
         <header><h2>Notes</h2><span id="notes-state" role="status"></span></header>
         <textarea id="notes-text" aria-label="Notes" placeholder="Loose thoughts, plans, links. Saved as you type." spellcheck="false" maxlength="60000"></textarea>
@@ -411,6 +414,8 @@
       <div id="designs" hidden>
         <div id="design-list" role="group" aria-label="Design"></div>
         <form id="design-new"><input name="name" aria-label="Name of a new design" placeholder="New design, e.g. game" maxlength="40" autocomplete="off" required><button type="submit" class="outline">Add</button></form>
+        <input hidden type="file" id="design-files" multiple accept=".md,.markdown,.txt,.css,.html,.htm">
+        <button type="button" class="outline" id="design-import" disabled>Choose files or drop here · MD, TXT, CSS, HTML (text only)</button>
       </div>
       <textarea id="doc-text" aria-label="Document" spellcheck="false" maxlength="32000"></textarea>
       <div class="row"><span id="doc-state" role="status"></span><button type="button" id="design-delete">Delete design</button><button type="button" id="doc-save" class="primary">Save</button></div>

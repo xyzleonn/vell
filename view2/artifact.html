@@ -11,5 +11,8 @@ addEventListener("message", event => {
   document.open();
   document.write("<!doctype html>" + policy + '<meta name="referrer" content="no-referrer">' + event.data);
   document.close();
+  addEventListener("keydown", e => {
+    if (e.key === "Escape") parent.postMessage("vell:restore", "*");
+  }, true);
 }, { once: true });
 </script>
