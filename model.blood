@@ -1494,16 +1494,6 @@ priv fn delete_binding(mut app: App, raw_id: str) needs { Desktop, std.sys.Fs } 
     notice("API binding removed.")
 }
 
-priv fn ref_applies_to(asset: ReferenceAsset, project_root: str) -> bool {
-    if asset.scope == "project" {
-        return asset.project_root == project_root
-    }
-    if asset.scope == "exclude" {
-        return !asset.excluded_roots.contains(project_root)
-    }
-    true
-}
-
 priv fn save_automation(mut app: App, request: std.json.Cursor) needs { Desktop, std.sys.Fs } {
     let name = sanitize_setting(property(request, "name"), 64)
     let prompt = excerpt(property(request, "prompt").trim(), 6000)

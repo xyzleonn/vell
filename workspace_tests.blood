@@ -169,16 +169,16 @@ test "thinking chunks coalesce and sub-agent lifecycle tracks status" {
 
 test "reference asset scope rules match global, project, and excluded projects" {
     let global_ref = ReferenceAsset { id: "r1", name: "style.png", scope: "global" }
-    assert ref_applies_to(global_ref, "/proj-a")
-    assert ref_applies_to(global_ref, "/proj-b")
+    assert ref_applies(global_ref, "/proj-a")
+    assert ref_applies(global_ref, "/proj-b")
 
     let project_ref = ReferenceAsset { id: "r2", name: "logo.png", scope: "project", project_root: "/proj-a" }
-    assert ref_applies_to(project_ref, "/proj-a")
-    assert !ref_applies_to(project_ref, "/proj-b")
+    assert ref_applies(project_ref, "/proj-a")
+    assert !ref_applies(project_ref, "/proj-b")
 
     let exclude_ref = ReferenceAsset { id: "r3", name: "theme.png", scope: "exclude", excluded_roots: ["/proj-b"] }
-    assert ref_applies_to(exclude_ref, "/proj-a")
-    assert !ref_applies_to(exclude_ref, "/proj-b")
+    assert ref_applies(exclude_ref, "/proj-a")
+    assert !ref_applies(exclude_ref, "/proj-b")
 }
 
 test "usage and context analytics track tokens, limits, and turn samples" {
