@@ -672,9 +672,12 @@ async function smoke() {
   select(a);
   await wait(() => shown === a, "Could not go back");
 
-  // Right click, rename in our own dialog
-  $("chats").querySelector(".chat.on").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 160 }));
-  check(openMenu?.textContent.includes("Rename") && openMenu.textContent.includes("Unpin chat"), "Right click did not open a menu");
+  // Right click, rename in our own dialog (include pointerdown/pointerup as on Linux/macOS)
+  const activeRow = $("chats").querySelector(".chat.on");
+  activeRow.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 2, clientX: 40, clientY: 160 }));
+  activeRow.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 40, clientY: 160 }));
+  activeRow.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, button: 2, clientX: 40, clientY: 160 }));
+  check(openMenu?.matches(":popover-open") && openMenu.textContent.includes("Rename") && openMenu.textContent.includes("Unpin chat"), "Right click did not keep menu open");
   openMenu.querySelector(".item").click();
   await wait(() => document.querySelector(".ask[open] input"), "Rename did not ask");
   document.querySelector(".ask input").value = "Renamed here";

@@ -9,7 +9,10 @@ function menu(anchor, rows, { point, up = false, end = false, role = "menu", nam
   // A click on the open menu's own button has just closed it.
   if (!point && performance.now() - (closedAt.get(anchor) ?? -1000) < 200) return;
   const items = rows.filter(Boolean), option = role === "listbox" ? "option" : "menuitem";
-  const box = el("div", { className: "menu", tabIndex: -1, popover: "auto", role, ariaLabel: name });
+  // Manual popover avoids native light-dismiss closing right-click menus on mouseup
+  // (on Linux/macOS, contextmenu fires on button press before pointerup).
+  const box = el("div", { className: "menu", tabIndex: -1, popover: "manual", role, ariaLabel: name });
+  const dismiss = new AbortController();
   let at = items.findIndex(row => row.on), typed = "", typedAt = 0;
   const nodes = items.map((row, i) => {
     const node = el("div", { className: row.danger ? "item danger" : "item", role: row.toggle ? "menuitemcheckbox" : option, id: `menu-${i}`, onclick: () => pick(i), onpointermove: () => { if (at !== i) mark(i); } });
@@ -50,6 +53,7 @@ function menu(anchor, rows, { point, up = false, end = false, role = "menu", nam
   };
   box.addEventListener("toggle", event => {
     if (event.newState !== "closed") return;
+    dismiss.abort();
     if (openMenu === box) openMenu = null;
     closedAt.set(anchor, performance.now());
     anchor.removeAttribute("data-open");
@@ -60,6 +64,17 @@ function menu(anchor, rows, { point, up = false, end = false, role = "menu", nam
   // Inside an open dialog the rest of the page cannot be clicked.
   (anchor.closest("dialog") || document.body).append(box);
   box.showPopover();
+  const close = () => {
+    dismiss.abort();
+    closedAt.set(anchor, performance.now());
+    if (box.matches(":popover-open")) box.hidePopover();
+  };
+  document.addEventListener("pointerdown", event => {
+    if (!box.contains(event.target)) close();
+  }, { capture: true, signal: dismiss.signal });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
+  }, { capture: true, signal: dismiss.signal });
   openMenu = box;
   anchor.setAttribute("data-open", "");
   if (anchor.hasAttribute("aria-expanded")) anchor.setAttribute("aria-expanded", "true");
