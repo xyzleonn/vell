@@ -97,7 +97,7 @@ function syncPanelFocus() {
   const covered = overlayPanel.matches && !$("rpanel").hidden;
   const moveFocus = covered && $("chat").contains(document.activeElement);
   $("chat").inert = covered;
-  if (moveFocus) panelTabs[panels.indexOf(panel)].focus();
+  if (moveFocus) (panel === "term" ? $("term") : panelTabs[panels.indexOf(panel)]).focus();
 }
 overlayPanel.addEventListener("change", syncPanelFocus);
 function showPanel(tab) {
@@ -351,7 +351,15 @@ function shell(key) {
 function focusTerminal() {
   if (!shells.has(model.selected)) act("terminalOpen", { tab: "1" });
   const item = shells.get(model.selected);
-  if (item) requestAnimationFrame(() => { item.node.hidden = false; item.fit.fit(); item.term.focus(); });
+  if (!item) return;
+  const target = document.activeElement;
+  requestAnimationFrame(() => {
+    if (!termOpen() || shells.get(model.selected) !== item) return;
+    item.node.hidden = false;
+    item.fit.fit();
+    // Opening a shell is asynchronous. Keep arrow navigation on the tab strip.
+    if (document.activeElement === target && !$("ptabs").contains(target)) item.term.focus();
+  });
 }
 function showTerminal(open = !termOpen()) {
   if (open) showPanel("term"); else if (termOpen()) showPanel(null);

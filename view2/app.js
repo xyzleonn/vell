@@ -1053,6 +1053,7 @@ function drawState() {
   $("crumb").replaceChildren(lookOf(item), projectName(item));
   drawUnder(item);
   $("hello-project").textContent = projectName(item);
+  $("hello-project").title = "Choose another project · " + projectName(item);
   drawLog();
   drawDock(item);
   if (switched) { grow(); drawChips(); $("log").scrollTop = $("log").scrollHeight; $("latest").hidden = true; if (document.activeElement === document.body) $("input").focus(); }

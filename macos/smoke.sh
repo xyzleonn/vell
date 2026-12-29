@@ -26,6 +26,15 @@ window.receive = m => {
     send("terminalInput", {key:m.key,tab:m.tab,data:"echo MAC$((21*2))\n"});
   if (m.kind === "terminal") output += atob(m.data);
   receiveOriginal(m);
+  if (m.kind === "terminalReady" && document.querySelector("#ptabs")) {
+    requestAnimationFrame(() => {
+      const termTab = $("panel-tab-term");
+      if (document.activeElement !== termTab) {
+        controls = false;
+        send("testResult", {data:"Terminal stole keyboard focus from tab navigation"});
+      }
+    });
+  }
 };
 setTimeout(() => {
   if (typeof showTerminal === "function" && document.querySelector("#palette-input")) {
@@ -53,7 +62,21 @@ setTimeout(() => {
     controls = controls && !$("picker").hidden && $("picker").clientHeight > 0;
     press("Escape");
     controls = controls && $("picker").hidden && $("folder-key").textContent === "⌘ O";
-    showTerminal(true);
+    controls = controls && $("input").value === (window.restoring ? "Unsent fixture draft" : "");
+    setInput("Unsent fixture draft");
+    saveDraft();
+    // Make the sheet shorter than its content, as in a compact window at large type.
+    const sheet = $("branch-dialog");
+    sheet.style.maxHeight = "8rem";
+    sheet.showModal();
+    $("branch-go").scrollIntoView({block:"end"});
+    controls = controls && getComputedStyle(sheet).overflowY === "auto"
+      && $("branch-go").getBoundingClientRect().bottom <= sheet.getBoundingClientRect().bottom + 1;
+    sheet.close();
+    sheet.style.maxHeight = "";
+    showPanel("diff");
+    $("panel-tab-diff").focus();
+    press("ArrowRight");
   } else {
     controls = true;
     send("terminalOpen",{tab:"1"});
@@ -71,6 +94,9 @@ import subprocess,sys,pathlib
 root=pathlib.Path(sys.argv[1])
 exe=sys.argv[2]
 for args in [[root/'fixture'],[]]:
+    if not args and sys.argv[3]=='view2':
+        with (root/'view/tools.js').open('a') as js:
+            js.write('\nwindow.restoring = true;\n')
     res=subprocess.run([exe,root/'view',*args],timeout=15,check=True,stdout=subprocess.PIPE)
     print(res.stdout)
     assert b'PROJECT_OK' in res.stdout
