@@ -42,7 +42,9 @@ priv fn capture_timed(cwd: str, program: str, move args: Vec<str>, timeout_ns: u
 
 priv fn capture_shell_status(cwd: str, cmd: str, timeout_sec: u64) -> str needs { std.sys.Process } {
     let command = std.sys.command("/bin/sh")
-    command.args = ["-lc", "timeout ${timeout_sec}s /bin/sh -lc ${quote(cmd)} 2>&1; echo __BLOOD_EXIT__$$?"]
+    // The command is an argument of its own, so this shell leaves its $1 and quotes alone. The first
+    // line break keeps the status on its own line when the output does not end with one.
+    command.args = ["-lc", "timeout \"$$1\" /bin/sh -lc \"$$2\" 2>&1; printf '\\n__BLOOD_EXIT__%s\\n' $$?", "sh", "${timeout_sec}s", cmd.clone()]
     command.cwd = cwd.clone()
     command.timeout_ns = (timeout_sec + 15) * 1000000000
     try { std.sys.Process.run(command)?.stdout } catch {
@@ -82,7 +84,7 @@ priv fn run_shell_capture(cwd: str, cmd: str, timeout_sec: u64) -> ShellResult n
             body.push("\n")
         }
     }
-    ShellResult { exit_code: exit_code, output: move body }
+    ShellResult { exit_code: exit_code, output: body.trim_end().clone() }
 }
 
 priv fn read_headless_clock(cwd: str) -> HeadlessClock needs { std.sys.Process } {
@@ -173,7 +175,11 @@ priv fn preflight_local_binding(cwd: str, binding: ApiBinding) -> Option<u64> ne
         let props_url = "${server_root_url(binding.base_url)}/props"
         if capture_timed(cwd, "curl", ["-sS", "--max-time", "5", move props_url], 7000000000) is .Some(out) {
             let detected = parse_llama_props_ctx(out.stdout)
-            if detected >= 2048 { ctx = detected }
+            if detected >= 2048 {
+                let known = binding.clone()
+                known.detected_context = detected
+                ctx = binding_context_limit(known)
+            }
         }
     }
     .Some(ctx)
@@ -264,9 +270,11 @@ priv fn run_local_agent_sync(
     access_mode: str,
     ctx_limit: u64,
     mut messages: Vec<LocalMessage>,
-    step_budget: u64
+    step_budget: u64,
+    allowed: Vec<str>
 ) -> LocalSyncOutcome needs { Desktop, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
     let out = LocalSyncOutcome {}
+    close_open_calls(mut messages)
     let model = resolve_binding_model(model_override, binding)
     let url = "${trim_trailing_slash(binding.base_url)}/chat/completions"
     let timeout_sec = clamp_u64(binding.timeout_sec, 30, 3600)
@@ -275,7 +283,7 @@ priv fn run_local_agent_sync(
     let looking: u64 = 0
 
     let step: u64 = 0
-    let tools = if binding.agentic && binding.protocol == "openai" { local_tools_json_for(false, [], false) } else { "[]" }
+    let tools = if binding.agentic && binding.protocol == "openai" { local_tools_json_for(false, allowed, false) } else { "[]" }
     while step <= max_steps {
         if step == max_steps { tools = "[]" }
         if compact_local_messages(mut messages, ctx_limit, tools) {
@@ -313,8 +321,13 @@ priv fn run_local_agent_sync(
         messages.push(LocalMessage {
             role: "assistant",
             content: reply_text.clone(),
-            tool_calls: calls.clone()
+            tool_calls: sent_calls(calls)
         })
+        let cut = cut_off_note(scratch.local_finish)
+        if !cut.is_empty() {
+            out.transcript.push("[$cut]\n")
+            log_line("[bloodline] $cut")
+        }
         if !reply_text.is_empty() {
             out.last_answer = reply_text.clone()
             out.transcript.push("Assistant: ${excerpt(reply_text, 4000)}\n")
@@ -350,7 +363,12 @@ priv fn run_local_agent_sync(
             let arg_bytes = std.bytes.of_str(tc.arguments)
             let args = std.json.Cursor.new(arg_bytes)
             log_line("[tool #$step] ${tc.name} ${excerpt(tc.arguments, 180)}")
-            let result = if tc.name == "run_command" {
+            let broken = broken_call(tc)
+            let result = if !broken.is_empty() {
+                broken.clone()
+            } else if !tool_allowed(allowed, tc.name) {
+                "Denied: tool ${tc.name} is not enabled for this agent profile."
+            } else if tc.name == "run_command" {
                 let cmd = property(args, "command").trim()
                 if cmd.is_empty() {
                     "Error: command must not be empty."
@@ -358,7 +376,7 @@ priv fn run_local_agent_sync(
                     "Denied: blocked by unattended safety policy ($access_mode)."
                 } else {
                     let sh = run_shell_capture(work_root, cmd, 120)
-                    "exit=${sh.exit_code}\n${excerpt(sh.output, 8000)}"
+                    "exit=${sh.exit_code}\n${excerpt_ends(sh.output, 8000)}"
                 }
             } else {
                 match tc.name {
@@ -370,6 +388,7 @@ priv fn run_local_agent_sync(
                     _ => "Error: unknown tool ${tc.name}."
                 }
             }
+            result = redact_export_text(result, "")
             if is_tool_error_result(result) || result.starts_with("exit=") && !result.starts_with("exit=0\n") {
                 consecutive_errors += 1
             } else {
@@ -395,9 +414,9 @@ priv fn run_local_agent_sync(
             messages.push(LocalMessage { role: "user", content: nudge })
         }
     }
+    // It still asked for tools, so whatever it said along the way is no final answer.
     out.transcript.push("Reached max tool step budget ($max_steps).\n")
-    out.ok = !out.last_answer.is_empty()
-    out.out_of_steps = !out.ok
+    out.out_of_steps = true
     move out
 }
 
@@ -491,7 +510,7 @@ priv fn execute_automation_headless(saved: Saved, auto: Automation, clock: Headl
             let finished = false
             loop {
                 let budget = if reviewed { std.num.min(binding.max_tool_steps, 40) } else { binding.max_tool_steps }
-                let res = run_local_agent_sync(work_root, binding, auto.model, auto.access_mode, ctx_limit, mut messages, budget)
+                let res = run_local_agent_sync(work_root, binding, auto.model, auto.access_mode, ctx_limit, mut messages, budget, if prof_opt is .Some(prof) { prof.tools.clone() } else { [] })
                 report.steps += res.steps
                 report.prompt_tokens += res.prompt_tokens
                 report.completion_tokens += res.completion_tokens
@@ -506,7 +525,7 @@ priv fn execute_automation_headless(saved: Saved, auto: Automation, clock: Headl
                 log_line("[bloodline] verifying: ${auto.verify_cmd}")
                 let v = run_shell_capture(work_root, auto.verify_cmd, 300)
                 report.verify_exit = v.exit_code
-                transcript.push("[verify exit=${v.exit_code}]\n${excerpt(v.output, 4000)}\n")
+                transcript.push("[verify exit=${v.exit_code}]\n${excerpt_ends(v.output, 4000)}\n")
                 if v.exit_code == 0 {
                     log_line("[bloodline] verification passed")
                     run_ok = finished
@@ -532,7 +551,7 @@ priv fn execute_automation_headless(saved: Saved, auto: Automation, clock: Headl
                 report.retries_used = attempt
                 messages.push(LocalMessage {
                     role: "user",
-                    content: "Verification command `${auto.verify_cmd}` failed (exit ${v.exit_code}). Fix the issues and re-check:\n${excerpt(v.output, 4000)}"
+                    content: "Verification command `${auto.verify_cmd}` failed (exit ${v.exit_code}). Fix the issues and re-check:\n${excerpt_ends(v.output, 4000)}"
                 })
             }
         } else {
@@ -576,7 +595,7 @@ priv fn execute_automation_headless(saved: Saved, auto: Automation, clock: Headl
         if run_ok && !auto.verify_cmd.is_empty() {
             let v = run_shell_capture(work_root, auto.verify_cmd, 300)
             report.verify_exit = v.exit_code
-            transcript.push("[verify exit=${v.exit_code}]\n${excerpt(v.output, 4000)}\n")
+            transcript.push("[verify exit=${v.exit_code}]\n${excerpt_ends(v.output, 4000)}\n")
             if v.exit_code != 0 { run_ok = false }
         }
     }

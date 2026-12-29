@@ -2022,3 +2022,13 @@ test "long command output keeps its end" {
     push_output(mut buffer, "LAST")
     assert buffer.len() < 70000 && buffer.ends_with("LAST")
 }
+
+test "a failed check is a failure without a final line break, and the command arrives unchanged" {
+    provide { std.sys.Host } {
+        let failed = run_shell_capture("/tmp", "printf nope; exit 3", 30)
+        assert failed.exit_code == 3 && failed.output == "nope"
+        let fields = run_shell_capture("/tmp", "echo 'one two' | awk '{print $$2}'\necho '$$HOME' \"a\\tb\"", 30)
+        assert fields.exit_code == 0
+        assert fields.output.starts_with("two\n$$HOME")
+    }
+}
