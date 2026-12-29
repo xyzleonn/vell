@@ -20,7 +20,7 @@ priv fn provider_capabilities(provider: str) -> ProviderCapabilities {
     let claude = provider == "claude"
     let agy = provider == "antigravity"
     let api = provider.starts_with("api:")
-    let acp = agy || provider == "opencode"
+    let acp = agy || provider == "opencode" || provider == "cursor"
     let interactive = codex || claude || acp
     let managed = codex || claude || agy
     ProviderCapabilities {

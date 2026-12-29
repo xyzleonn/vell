@@ -8,6 +8,7 @@ const labels = {
   claude: "Claude Code",
   antigravity: "Antigravity",
   gemini: "Gemini CLI",
+  cursor: "Grok Build",
   opencode: "OpenCode"
 };
 const defaultEfforts = {
@@ -1170,6 +1171,7 @@ function renderState(next) {
     ["claude", "Claude Code"],
     ["antigravity", "Antigravity"],
     ["gemini", "Gemini CLI"],
+    ["cursor", "Grok Build"],
     ["opencode", "OpenCode"],
     ...(next.bindings || []).map(b => ["api:" + b.id, b.label + (b.agentic ? " (Local Agent)" : " (API)")])
   ];

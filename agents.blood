@@ -1,5 +1,27 @@
 namespace workbench
 
+// Resolve on the execution host, including SSH. Never retry a failed prompt on another CLI.
+priv fn grok_prompt_args(prompt: str) -> Vec<str> {
+    ["/bin/sh", "-c", "if command -v grok >/dev/null; then exec grok --no-auto-update --output-format plain -p \"$$@\"; fi; exec cursor-agent --output-format text -p \"$$@\"", "grok-build", prompt.clone()]
+}
+
+priv fn grok_auth_params(result: std.json.Cursor) -> str {
+    let methods = field(result, "authMethods")
+    let legacy = false
+    let api = false
+    while (methods.next_elem() ?? .None) is .Some(entry) {
+        match property(entry, "id") {
+            "cached_token" => return "{\"methodId\":\"cached_token\",\"_meta\":{\"headless\":true}}"
+            "xai.api_key" => api = true
+            "cursor_login" => legacy = true
+            _ => {}
+        }
+    }
+    if legacy { return "{\"methodId\":\"cursor_login\"}" }
+    if api { return "{\"methodId\":\"xai.api_key\",\"_meta\":{\"headless\":true}}" }
+    ""
+}
+
 priv struct AcpModelInfo {
     options: Vec<ModelOption> = []
     current: str = ""
@@ -114,8 +136,8 @@ priv fn preset_models(provider: str) -> ProviderModels {
                 ModelOption { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", efforts: ["low", "medium", "high"], is_default: false }
             ]
         }
-        "opencode" => ProviderModels {
-            provider: "opencode",
+        "opencode" | "cursor" => ProviderModels {
+            provider: provider.clone(),
             source: "preset",
             options: []
         }
@@ -425,6 +447,12 @@ priv fn refresh_models(mut app: App, provider: str) needs { Desktop, std.sys.Env
         if spawn("probe:antigravity", cwd, "log", ["agy", "models"]) {
             app.agy_probe_active = true
         }
+    } else if provider == "cursor" {
+        if app.grok_probe_active { return }
+        app.grok_probe_log = ""
+        if spawn("probe:cursor", cwd, "log", ["timeout", "30s", "grok", "--no-auto-update", "models"]) {
+            app.grok_probe_active = true
+        }
     } else if provider == "opencode" {
         if app.opencode_probe_active { return }
         app.opencode_probe_log = ""
@@ -432,6 +460,23 @@ priv fn refresh_models(mut app: App, provider: str) needs { Desktop, std.sys.Env
             app.opencode_probe_active = true
         }
     }
+}
+
+priv fn parse_grok_models(raw: str) -> Vec<ModelOption> {
+    let options: Vec<ModelOption> = []
+    let listing = false
+    for raw_line in raw.lines() {
+        let line = raw_line.trim()
+        if line == "Available models:" { listing = true; continue }
+        if !listing || !(line.starts_with("- ") || line.starts_with("* ")) { continue }
+        let parts = line[2..line.len()].trim().split(" ")
+        if parts.is_empty() { continue }
+        let id = parts[0].clone()
+        // The picker already includes the CLI default.
+        if id == "default" || !valid_model_token(id) || has_model_option(options, id) { continue }
+        options.push(ModelOption { id: id.clone(), label: move id, efforts: [], is_default: line.starts_with("* ") || line.contains("(default)") })
+    }
+    move options
 }
 
 /// `opencode models` prints one `provider/model` per line. A running session may already have told
@@ -507,6 +552,20 @@ priv fn probe_event(mut app: App, provider: str, op: str, data: str) needs { Des
             }
             app.agy_probe_log = ""
         }
+    } else if provider == "cursor" {
+        if op == "childLog" {
+            if app.grok_probe_log.len() < 65536 { app.grok_probe_log.push(data) }
+        } else if op == "childExit" {
+            app.grok_probe_active = false
+            if data == "0" {
+                let options = parse_grok_models(app.grok_probe_log)
+                if !options.is_empty() {
+                    store_catalog(mut app.catalogs, ProviderModels { provider: "cursor", source: "live", options: move options })
+                    emit_models(app.catalogs, "cursor")
+                }
+            }
+            app.grok_probe_log = ""
+        }
     } else if provider == "opencode" {
         if op == "childLog" {
             if app.opencode_probe_log.len() < 65536 { app.opencode_probe_log.push(data) }
@@ -577,7 +636,7 @@ priv fn set_model(mut project: Project, mut run: Connection, raw_model: str, raw
                 project.active_model = project.model.clone()
             }
         }
-        "antigravity" | "opencode" => {
+        "antigravity" | "opencode" | "cursor" => {
             if project.model.is_empty() && model_changed {
                 Desktop.stop(std.bytes.of_str(key))
                 run.stage = "stopping"
@@ -640,6 +699,7 @@ priv fn launch_provider(mut project: Project, mut run: Connection, move snapshot
             "--verbose", "--include-partial-messages", "--permission-mode", claude_perm, "--permission-prompts", "host",
             "--permission-prompt-tool", "stdio"]
         "antigravity" => if project.access_mode == "full" && !project.plan_mode { ["agy", "acp", "--dangerously-skip-permissions"] } else { ["agy", "acp", "--sandbox"] }
+        "cursor" => ["/bin/sh", "-c", "if command -v grok >/dev/null; then exec grok --no-auto-update agent stdio; fi; exec cursor-agent acp"]
         "opencode" => ["opencode", "acp"]
         "gemini" => ["gemini", "-p", run.prompt.clone(), "--output-format", "text"]
         _ => ["codex", "app-server", "-c", "tools.update_plan.enabled=true"]
@@ -688,7 +748,7 @@ priv fn launch_provider(mut project: Project, mut run: Connection, move snapshot
             run.stage = "active"
             run.prompt = ""
         }
-        "antigravity" | "opencode" => {
+        "antigravity" | "opencode" | "cursor" => {
             run.stage = "init"
             rpc(key, 1, "initialize", "{\"protocolVersion\":1,\"clientCapabilities\":{},\"clientInfo\":{\"name\":\"blood-workspace\",\"version\":\"0.1.0\"}}")
         }
@@ -713,7 +773,7 @@ priv fn send_prompt(project: Project, mut run: Connection) needs { Desktop } {
     run.stage = "active"
     match project.provider {
         "claude" => send_line(key, "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":${claude_content(run.prompt, run.images)}}}")
-        "antigravity" | "opencode" => {
+        "antigravity" | "opencode" | "cursor" => {
             if project.provider == "antigravity" {
                 let mode = if project.plan_mode { "plan" } else { "default" }
                 rpc(key, 9, "session/set_mode", "{\"sessionId\":$session,\"modeId\":\"$mode\"}")
@@ -793,7 +853,7 @@ priv fn on_agent_line(mut project: Project, mut run: Connection, mut catalogs: V
     let bytes = std.bytes.of_str(line)
     let message = std.json.Cursor.new(bytes)
     if project.provider == "claude" { on_claude(mut project, mut run, mut catalogs, message) }
-    else if project.provider == "antigravity" || project.provider == "opencode" { on_acp(mut project, mut run, mut catalogs, message) }
+    else if project.provider == "antigravity" || project.provider == "opencode" || project.provider == "cursor" { on_acp(mut project, mut run, mut catalogs, message) }
     else { on_codex(mut project, mut run, mut catalogs, message) }
 }
 
@@ -1310,20 +1370,33 @@ priv fn on_acp(mut project: Project, mut run: Connection, mut catalogs: Vec<Prov
         return
     }
     if rpc_error(mut project, mut run, message) {
-        if id <= 2 {
+        if id <= 2 || id == 4 {
             Desktop.stop(std.bytes.of_str(key))
             run.stage = "stopping"
-            append_message(mut project, "status", "If the previous session is unavailable, choose New session to continue.")
+            if id == 4 {
+                append_message(mut project, "status", "Run grok login (legacy Cursor: cursor-agent login) in a terminal and retry.")
+            } else {
+                append_message(mut project, "status", "If the previous session is unavailable, choose New session to continue.")
+            }
         }
         return
     }
+    if id == 1 {
+        let capability = field(result, "agentCapabilities")
+        let can_load = capability.bool_or("loadSession", false) ?? false
+        project.capabilities.resume = can_load
+        if project.provider == "cursor" {
+            let params = grok_auth_params(result)
+            if !params.is_empty() {
+                rpc(key, 4, "authenticate", params)
+                return
+            }
+        }
+    }
     match id {
-        1 => {
-            let capability = field(result, "agentCapabilities")
-            let can_load = capability.bool_or("loadSession", false) ?? false
-            project.capabilities.resume = can_load
+        1 | 4 => {
             let cwd = quote(project.root)
-            if can_load && !project.session.is_empty() {
+            if project.capabilities.resume && !project.session.is_empty() {
                 rpc(key, 2, "session/load", "{\"sessionId\":${quote(project.session)},\"cwd\":$cwd,\"mcpServers\":${browser_acp(run.browser)}}")
             } else if project.session.is_empty() {
                 rpc(key, 2, "session/new", "{\"cwd\":$cwd,\"mcpServers\":${browser_acp(run.browser)}}")
@@ -1481,7 +1554,7 @@ priv fn stop_agent(mut project: Project, mut run: Connection) needs { Desktop, s
         clean_stage(run.api_req_dir)
         run.api_req_dir = ""
     } else {
-        if (project.provider == "antigravity" || project.provider == "opencode") && !project.session.is_empty() && run.stage == "active" {
+        if (project.provider == "antigravity" || project.provider == "opencode" || project.provider == "cursor") && !project.session.is_empty() && run.stage == "active" {
             send_line(key, "{\"jsonrpc\":\"2.0\",\"method\":\"session/cancel\",\"params\":{\"sessionId\":${quote(project.session)}}}")
         } else if project.provider == "codex" && !run.turn.is_empty() {
             rpc(key, 4, "turn/interrupt", "{\"threadId\":${quote(project.session)},\"turnId\":${quote(run.turn)}}")
@@ -1606,6 +1679,7 @@ priv fn spawn_subagent_direct(mut app: App, index: u64, spec: SubagentLaunch) ne
             } else {
                 ["claude", "-p", prompt.clone(), "--output-format", "text"]
             }
+            "cursor" => grok_prompt_args(full_prompt)
             "gemini" => ["gemini", "-p", full_prompt.clone(), "--output-format", "text"]
             "antigravity" => ["agy", "-p", full_prompt.clone(), "--output-format", "text"]
             "opencode" => ["opencode", "run", full_prompt.clone()]

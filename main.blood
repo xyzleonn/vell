@@ -115,6 +115,7 @@ priv fn dispatch(mut app: App, request: std.json.Cursor) needs {
             emit_models(app.catalogs, "antigravity")
             emit_models(app.catalogs, "gemini")
             emit_models(app.catalogs, "opencode")
+            emit_models(app.catalogs, "cursor")
             emit_agents_snapshot(app)
             if selected(app) is .Some(index) {
                 let provider = app.saved.projects[index].provider.clone()

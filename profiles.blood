@@ -823,6 +823,7 @@ priv fn import_agent_from_path(mut app: App, raw_path: str, is_folder: bool) nee
 priv fn agent_draft_args(provider: str, prompt: str) -> Vec<str> {
     match provider {
         "claude" => ["claude", "-p", prompt.clone(), "--output-format", "text", "--no-session-persistence", "--strict-mcp-config", "--tools", ""]
+        "cursor" => grok_prompt_args(prompt)
         "gemini" => ["gemini", "-p", prompt.clone(), "--output-format", "text"]
         "antigravity" => ["agy", "-p", prompt.clone(), "--output-format", "text"]
         "opencode" => ["opencode", "run", prompt.clone()]

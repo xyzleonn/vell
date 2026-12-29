@@ -18,6 +18,8 @@
 
 Open a folder and select a provider below the composer. Vell can use installed agents such as Codex and Claude Code. Sign in through the provider’s CLI first, or configure an API binding in **Settings → Providers**. The app build does not install agents or include credentials.
 
+For **Grok Build**, install the [Grok CLI](https://docs.grok.com/build/cli/headless-scripting) on your PATH and run `grok login`. If `grok` is absent, Vell uses the legacy `cursor-agent` CLI (`cursor-agent login`). Existing Cursor chats keep their provider selection. If the new CLI cannot load an old session, start a new session.
+
 Try asking the agent to explain how a feature works before making changes. When you’re ready to edit, open **Show changes** from search to review the diff. Use **Terminal** to run the project’s tests or **Browser** to inspect a local preview.
 
 | Action | macOS | Linux |

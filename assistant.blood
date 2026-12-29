@@ -626,6 +626,7 @@ priv fn spawn_assistant_triage(
         let full_prompt = "$soul_block\n$task_prompt"
         let args: Vec<str> = match provider {
             "claude" => ["claude", "-p", task_prompt.clone(), "--append-system-prompt", soul_block.clone(), "--output-format", "text"]
+            "cursor" => grok_prompt_args(full_prompt)
             "gemini" => ["gemini", "-p", full_prompt.clone(), "--output-format", "text"]
             "antigravity" => ["agy", "-p", full_prompt.clone(), "--output-format", "text"]
             "opencode" => ["opencode", "run", full_prompt.clone()]

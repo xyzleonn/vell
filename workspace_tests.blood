@@ -120,6 +120,10 @@ test "providers include gemini, opencode, and custom API bindings" {
     assert is_provider("codex")
     assert is_provider("claude")
     assert is_provider("antigravity")
+    assert is_provider("cursor")
+    assert preset_models("cursor").provider == "cursor"
+    assert provider_capabilities("cursor").approval
+    assert agent_draft_args("cursor", "hello")[4] == "hello"
     assert is_provider("gemini")
     assert is_provider("opencode")
     assert is_provider("api:openai")
@@ -1590,7 +1594,7 @@ test "View2 shares the bundled artifact skill across CLI and API chats" {
         let app = App { saved: Saved { projects: [Project { root: "/p" }], selected: "" }, connections: [Connection {}], state_file: "", state_root: "" }
         assert !turn_context(app, 0, "Mockup").contains(doc)
         app.artifact_skill = bundled_artifact_skill(".")
-        for provider in ["codex", "claude", "antigravity", "gemini", "opencode", "api:fixture"] {
+        for provider in ["codex", "claude", "antigravity", "gemini", "cursor", "opencode", "api:fixture"] {
             app.saved.projects[0].provider = provider.clone()
             assert turn_context(app, 0, "Mach mir ein Mockup").contains(doc)
         }
@@ -2124,4 +2128,11 @@ test "a state file that cannot be read is kept, not replaced by an empty one" {
         std.sys.Fs.remove(file)?
         assert open_app(temp.path()).unreadable_state.is_empty()
     }
+}
+
+test "Grok lists unique model IDs without account text or the default alias" {
+    let models = parse_grok_models("- diagnostic\nAvailable models:\n  - default\n  * grok-4.7 (default)\n  - composer-2.5\n  - composer-2.5\n")
+    assert models.len() == 2
+    assert models[0].id == "grok-4.7" && models[0].is_default
+    assert models[1].id == "composer-2.5" && !models[1].is_default
 }

@@ -10,7 +10,7 @@ const send = (op, fields = {}) => {
   document.documentElement.setAttribute("data-vell-command", JSON.stringify(message));
   document.dispatchEvent(new Event("vell-command"));
 };
-const agents = { codex: "Codex", claude: "Claude Code", opencode: "OpenCode", antigravity: "Antigravity", gemini: "Gemini CLI" };
+const agents = { codex: "Codex", claude: "Claude Code", cursor: "Grok Build", opencode: "OpenCode", antigravity: "Antigravity", gemini: "Gemini CLI" };
 const efforts = { codex: ["low", "medium", "high", "xhigh"], claude: ["low", "medium", "high", "max"], antigravity: ["low", "medium", "high", "xhigh", "max"] };
 
 let model = { projects: [], selected: "", prefs: {}, bindings: [] };

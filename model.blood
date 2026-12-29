@@ -523,10 +523,12 @@ priv struct App {
     catalogs: Vec<ProviderModels> = []
     agy_probe_log: str = ""
     opencode_probe_log: str = ""
+    grok_probe_log: str = ""
     codex_probe_active: bool = false
     claude_probe_active: bool = false
     agy_probe_active: bool = false
     opencode_probe_active: bool = false
+    grok_probe_active: bool = false
     api_probe_logs: Map<str, str> = Map.new()
     api_probes_active: Set<str> = Set.new()
     git_badge_bufs: Map<str, str> = Map.new()
@@ -1375,7 +1377,7 @@ priv fn close_project(mut app: App, path: str) needs { Desktop, std.sys.Fs } {
 
 priv fn is_provider(name: str) -> bool {
     name == "codex" || name == "claude" || name == "antigravity" ||
-        name == "gemini" || name == "opencode" || name.starts_with("api:")
+        name == "gemini" || name == "cursor" || name == "opencode" || name.starts_with("api:")
 }
 
 priv fn binding_index(saved: Saved, id: str) -> Option<u64> {
@@ -1655,6 +1657,7 @@ priv fn run_automation(mut app: App, id: str) needs { Desktop, std.sys.Env, std.
             } else {
                 ["claude", "-p", auto.prompt.clone(), "--output-format", "text"]
             }
+            "cursor" => grok_prompt_args(effective_prompt)
             "gemini" => ["gemini", "-p", effective_prompt.clone(), "--output-format", "text"]
             "antigravity" => ["agy", "-p", effective_prompt.clone(), "--output-format", "text"]
             "opencode" => ["opencode", "run", effective_prompt.clone()]
@@ -1843,6 +1846,7 @@ priv fn set_provider(mut project: Project, mut run: Connection, name: str) needs
             "codex" => "Codex"
             "antigravity" => "Antigravity"
             "gemini" => "Gemini CLI"
+            "cursor" => "Grok Build"
             "opencode" => "OpenCode"
             _ => "an API binding"
         }
