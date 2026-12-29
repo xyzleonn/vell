@@ -3,9 +3,6 @@
 ## Before announcing the beta
 
 - [ ] Install Vell from a fresh clone on macOS and on Linux, and use it with a real Claude Code and a real Codex test account.
-- [ ] Turn on private vulnerability reporting on GitHub, which `SECURITY.md` points to.
-- [ ] Add a description and topics to the GitHub repository.
-- [ ] Publish the `v0.1.0-beta.1` prerelease as described in the [release plan](docs/release-plan.md).
 
 ## After the beta
 
