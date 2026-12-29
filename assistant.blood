@@ -591,7 +591,7 @@ priv fn spawn_assistant_triage(
             _ => "$base/chat/completions"
         }
         let body = match binding.protocol {
-            "anthropic" => "{\"model\":${quote(used_model)},\"max_tokens\":900,\"system\":${quote(soul_block)},\"messages\":[{\"role\":\"user\",\"content\":${quote(task_prompt)}}]}"
+            "anthropic" => "{\"model\":${quote(used_model)},\"max_tokens\":4000,\"system\":${quote(soul_block)},\"messages\":[{\"role\":\"user\",\"content\":${quote(task_prompt)}}]}"
             "gemini" => "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":${quote("$soul_block\n$task_prompt")}}]}]}"
             _ => "{\"model\":${quote(used_model)},\"stream\":false,\"messages\":[{\"role\":\"system\",\"content\":${quote(soul_block)}},{\"role\":\"user\",\"content\":${quote(task_prompt)}}]}"
         }
@@ -756,7 +756,7 @@ priv fn on_assistant_triage_event(mut app: App, alert_id: str, op: str, data: st
     let key = "assttriage:$alert_id"
     if op == "childLog" || op == "childLine" {
         let buf = app.assistant_triage_bufs.lookup(key).unwrap_or("")
-        if buf.len() < 120000 {
+        if buf.len() < MAX_API_REPLY {
             buf.push(data)
             if op == "childLine" { buf.push("\n") }
             app.assistant_triage_bufs.insert(key.clone(), move buf)
@@ -771,21 +771,22 @@ priv fn on_assistant_triage_event(mut app: App, alert_id: str, op: str, data: st
 
     let reply = if meta.is_api {
         if find_binding(app.saved, meta.provider) is .Some(binding) {
-            extract_api_reply(binding.protocol, raw).text
-        } else { "" }
+            ended_api_reply(binding.protocol, raw, data)
+        } else { ApiReply { error: "The API binding is no longer available." } }
+    } else if data != "0" || raw.trim().is_empty() {
+        ApiReply { error: "${meta.provider} exited ($data) without an answer." }
     } else {
-        raw.trim().clone()
+        ApiReply { text: raw.trim().clone() }
     }
 
-    if !reply.trim().is_empty() {
-        for alert in mut app.saved.alerts {
-            if alert.id == meta.alert_id {
-                alert.summary = excerpt(reply.trim(), 2000)
-                break
-            }
+    for alert in mut app.saved.alerts {
+        if alert.id == meta.alert_id {
+            alert.summary = excerpt(if reply.error.is_empty() { reply.text.trim().clone() }
+                else { "${alert.summary}\n\nThe assistant could not answer: ${reply.error}" }, 2000)
+            break
         }
-        persist(app)
-        render(mut app)
     }
+    persist(app)
+    render(mut app)
     emit_agents_snapshot(app)
 }

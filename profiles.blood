@@ -881,7 +881,7 @@ priv fn start_ai_agent_creator(mut app: App, request: std.json.Cursor) needs { D
             _ => "$base/chat/completions"
         }
         let body = match binding.protocol {
-            "anthropic" => "{\"model\":${quote(used_model)},\"max_tokens\":2500,\"messages\":[{\"role\":\"user\",\"content\":${quote(prompt)}}]}"
+            "anthropic" => "{\"model\":${quote(used_model)},\"max_tokens\":8000,\"messages\":[{\"role\":\"user\",\"content\":${quote(prompt)}}]}"
             "gemini" => "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":${quote(prompt)}}]}]}"
             _ => "{\"model\":${quote(used_model)},\"stream\":false,\"messages\":[{\"role\":\"user\",\"content\":${quote(prompt)}}]}"
         }
@@ -1005,7 +1005,7 @@ priv fn parse_agent_draft_json(saved: Saved, raw_text: str, provider: str) -> Ag
 
 priv fn on_agent_gen_event(mut app: App, kind_tag: str, op: str, data: str) needs { Desktop, std.sys.Fs } {
     if op == "childLog" || op == "childLine" {
-        if app.agent_gen_buf.len() < 120000 {
+        if app.agent_gen_buf.len() < MAX_API_REPLY {
             app.agent_gen_buf.push(data)
             if op == "childLine" { app.agent_gen_buf.push("\n") }
         }
@@ -1020,18 +1020,20 @@ priv fn on_agent_gen_event(mut app: App, kind_tag: str, op: str, data: str) need
     let provider = app.agent_gen_provider.clone()
     app.agent_gen_provider = ""
 
-    let text = if kind_tag == "api" {
+    let reply = if kind_tag == "api" {
         if find_binding(app.saved, provider) is .Some(binding) {
-            extract_api_reply(binding.protocol, raw).text
-        } else { "" }
+            ended_api_reply(binding.protocol, raw, data)
+        } else { ApiReply { error: "The API binding is no longer available." } }
+    } else if data != "0" && raw.trim().is_empty() {
+        ApiReply { error: "Agent generator exited ($data). Check provider availability." }
     } else {
-        move raw
+        ApiReply { text: move raw }
     }
 
-    let draft = if data != "0" && text.trim().is_empty() {
-        AgentDraftResult { ok: false, error: "Agent generator exited ($data). Check provider availability." }
+    let draft = if !reply.error.is_empty() {
+        AgentDraftResult { ok: false, error: reply.error.clone() }
     } else {
-        parse_agent_draft_json(app.saved, text, provider)
+        parse_agent_draft_json(app.saved, reply.text, provider)
     }
     emit("agentDraft", app.saved.selected, std.json.encode(draft))
     emit_agents_snapshot(app)
