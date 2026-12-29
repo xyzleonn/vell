@@ -74,7 +74,7 @@ priv fn run_shell_capture(cwd: str, cmd: str, timeout_sec: u64) -> ShellResult n
     let text = capture_shell_status(cwd, cmd, timeout_sec)
     let marker = "__BLOOD_EXIT__"
     let lines = text.lines()
-    let exit_code: i64 = 0
+    let exit_code: i64 = 1
     let body = ""
     for line in lines {
         if line.starts_with(marker) {
@@ -707,13 +707,13 @@ priv fn run_overnight_cli(custom_state_dir: str) -> u8 needs {
             return 1
         }
     }
-    let clock = read_headless_clock(dir)
     let step: u64 = 1000
     let ran: u64 = 0
     let failed: u64 = 0
     let ids = [item.id.clone() for item in first.automations]
 
     for id in ids {
+        let clock = read_headless_clock(dir)
         // As it is now: during the runs before this one the app may have changed, removed or started it.
         let saved = std.json.decode<Saved>(std.sys.Fs.read_text(file) ?? "") ?? Saved {}
         let found = [item.clone() for item in saved.automations if item.id == id]

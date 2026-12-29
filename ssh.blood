@@ -184,7 +184,10 @@ priv fn ssh_client(workspace: SshWorkspace) needs { Desktop, std.sys.Env, std.sy
                         let local = "http://localhost:${workspace.port}"
                         if workspace.port > 0 && (url == base || url.starts_with("$base/") || url == local || url.starts_with("$local/")) {
                             Desktop.preview(std.bytes.of_str(url))
-                        } else { notice("Use the forwarded loopback URL selected when connecting.") }
+                        } else {
+                            notice("Use the forwarded loopback URL selected when connecting.")
+                            continue
+                        }
                     }
                     let raw = std.text.from_utf8_slice(bytes) ?? ""
                     send_line("ssh", raw)

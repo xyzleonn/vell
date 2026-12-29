@@ -73,9 +73,11 @@ priv fn session_rules(suggestions: std.json.Cursor) -> str {
         let kind = property(item, "type")
         let body = ""
         if kind == "addRules" {
-            body = "\"type\":\"addRules\",\"rules\":${raw_json(field(item, "rules"))},\"behavior\":\"allow\""
+            let .Some(rules) = (item.get_field("rules") ?? .None) else { continue }
+            body = "\"type\":\"addRules\",\"rules\":${raw_json(rules)},\"behavior\":\"allow\""
         } else if kind == "addDirectories" {
-            body = "\"type\":\"addDirectories\",\"directories\":${raw_json(field(item, "directories"))}"
+            let .Some(dirs) = (item.get_field("directories") ?? .None) else { continue }
+            body = "\"type\":\"addDirectories\",\"directories\":${raw_json(dirs)}"
         } else { continue }
         if !out.is_empty() { out.push(",") }
         out.push("{$body,\"destination\":\"session\"}")

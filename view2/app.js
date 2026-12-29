@@ -45,19 +45,30 @@ const can = (item, what) => item?.capabilities?.[what] !== false;
 
 let noticeTimer = 0;
 function notice(text) {
-  $("notice").textContent = text;
-  $("notice").hidden = !text;
+  const node = $("notice");
+  node.textContent = text;
+  node.hidden = !text;
+  if (text) { try { node.showPopover?.(); } catch {} }
+  else { try { node.hidePopover?.(); } catch {} }
   clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => { $("notice").hidden = true; }, Math.max(5000, text.length * 90));
+  noticeTimer = setTimeout(() => {
+    node.hidden = true;
+    try { node.hidePopover?.(); } catch {}
+  }, Math.max(5000, text.length * 90));
 }
 
 /* Sidebar */
 let sideKey = "";
 /* What a chat is doing is decided in usage.blood; here the seconds only count on. */
 const works = new Map();
+let hasTimedWork = false;
 function setWorks(list) {
   works.clear();
-  for (const work of list) works.set(work.id, { ...work, from: performance.now() - work.secs * 1000 });
+  hasTimedWork = false;
+  for (const work of list) {
+    if (work.timed) hasTimedWork = true;
+    works.set(work.id, { ...work, from: performance.now() - work.secs * 1000 });
+  }
 }
 function elapsed(work) {
   if (!work?.timed) return "";
@@ -65,6 +76,7 @@ function elapsed(work) {
   return secs < 60 ? `${secs}s` : minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 function tickWork() {
+  if (document.hidden || !hasTimedWork) return;
   for (const node of document.querySelectorAll("[data-timer]")) {
     const text = elapsed(works.get(node.dataset.timer));
     if (node.textContent !== text) node.textContent = text;
@@ -107,7 +119,7 @@ function drawSide() {
   const key = JSON.stringify([chatFilter, pinsClosed, model.selected, model.projects.map(p => [idOf(p), p.project_pinned, p.chat_pinned, p.category, p.categories, p.chat_color, p.running, p.parent, p.root, p.label, p.icon, p.tint, nameOf(p), works.get(idOf(p))?.state, works.get(idOf(p))?.label])]);
   if (key === sideKey) return;
   sideKey = key;
-  const focused = document.activeElement.closest("#chats") ? document.activeElement.dataset : null;
+  const focused = document.activeElement?.closest("#chats") ? document.activeElement.dataset : null;
   $("chat-filter").replaceChildren(svg("filter"), chatFilters[chatFilter]);
   const pinned = [], regular = [], rows = [];
   function chatRow(item, standalone = false) {
@@ -255,7 +267,7 @@ function groupsOf(item) {
 }
 const line = text => text.trim().split("\n", 1)[0].slice(0, 160);
 function workBody(group) { return group.items.map(m => (m.role === "thinking" ? "Thinking\n" : "") + m.text.trim()).join("\n\n"); }
-function drawGroup(group, old) {
+function drawGroup(group, old, inMain = true, ownerRoot = chat()?.root, chatKey = "") {
   if (old?.kind === group.kind) group.node = old.node;
   else group.node = group.kind === "work"
     ? el("details", { className: "work" }, el("summary"), el("pre", { tabIndex: 0 }))
@@ -266,10 +278,10 @@ function drawGroup(group, old) {
     const label = tools ? `${tools} ${tools === 1 ? "step" : "steps"}` : "Thinking";
     if (node.firstChild.textContent !== label) node.firstChild.textContent = label;
     const fill = () => { if (node.open) { const text = workBody(group); if (node.lastChild.textContent !== text) node.lastChild.textContent = text; } };
-    node.ontoggle = () => { fill(); if (byHand()) { stuck = nearEnd(); $("latest").hidden = stuck; } };
+    node.ontoggle = () => { fill(); if (inMain && byHand()) { stuck = nearEnd(); $("latest").hidden = stuck; } };
     fill();
   } else if (old?.node !== node || old.text !== group.text) {
-    if (kind === "agent") markdown(node, group.text, true);
+    if (kind === "agent") markdown(node, group.text, true, ownerRoot, chatKey);
     else if (kind === "you") node.replaceChildren(el("div", { textContent: group.text }));
     else node.textContent = group.text;
   }
@@ -303,8 +315,10 @@ function drawLog() {
   $("latest").hidden = stuck;
 }
 const verbs = ["Thinking", "Sharpening the blade", "Brewing", "Untangling", "Summoning", "Connecting the veins", "Cooking", "Letting it simmer", "Reading the omens"];
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 /* A turn ended well: a few drops jump out of the message box. */
 function splash() {
+  if (document.documentElement.hasAttribute("data-still") || reducedMotion.matches) return;
   const box = $("composer").getBoundingClientRect();
   const drops = el("div", { id: "splash", ariaHidden: "true" }, ...Array.from({ length: 18 }, (_, i) => {
     const drop = el("i", {}), side = (i / 17 - .5);
@@ -322,11 +336,11 @@ function drawHabit() {
   $("habit").hidden = !habit;
   if (habit) $("habit").firstElementChild.textContent = `You have asked for something like this ${habit.count} times.`;
 }
-function answerHabit(op, fields = {}) {
-  const habit = habits.get(model.selected);
-  habits.delete(model.selected);
+function answerHabit(op, fields = {}, targetChat = model.selected, habitObj = habits.get(targetChat)) {
+  if (!habitObj) return;
+  habits.delete(targetChat);
   drawHabit();
-  act(op, { data: habit.text, ...fields });
+  send(op, { chat: targetChat, data: habitObj.text, ...fields });
 }
 function drawLearn() {
   const word = learned.get(model.selected)?.[0];
@@ -344,8 +358,10 @@ $("learn-yes").onclick = () => answerLearn(true);
 $("learn-no").onclick = () => answerLearn(false);
 $("habit-no").onclick = () => answerHabit("habitNo");
 $("habit-yes").onclick = async () => {
-  const name = await ask({ title: "Name of the skill", value: habits.get(model.selected).name, action: "Write the request" });
-  if (name) answerHabit("habitYes", { name });
+  const targetChat = model.selected, habit = habits.get(targetChat);
+  if (!habit) return;
+  const name = await ask({ title: "Name of the skill", value: habit.name, action: "Write the request" });
+  if (name) answerHabit("habitYes", { name }, targetChat, habit);
 };
 
 /* A tool call carries its words from usage.blood. Tool output has none: the agent is reading it. */
@@ -468,8 +484,8 @@ function drawPicker(item) {
   if ($("access").value !== item.access_mode) $("access").value = item.access_mode;
   for (const id of ["agent", "model", "effort"]) $(id).disabled = busy(item);
   const label = catalog.find(o => o.id === (item.model || item.active_model))?.label || item.model || item.active_model;
-  const parts = [agentName(item.provider), label].filter(Boolean);
-  $("picker-toggle").replaceChildren(parts.join(" · "));
+  const parts = [agentName(item.provider), label].filter(Boolean).join(" · ");
+  if ($("picker-toggle").textContent !== parts) $("picker-toggle").textContent = parts;
   $("access").previousElementSibling?.classList.toggle("hot", item.access_mode === "full");
 }
 /* Effort: a slider over our own drawing. An empty first stop leaves effort to the agent. */
@@ -497,10 +513,14 @@ function paintEffort() {
   $("effort-name").value = name;
   $("effort-toggle").replaceChildren(name === "Default" ? "Effort" : name, svg("down"));
   $("effort-toggle").ariaLabel = `Effort: ${name}`;
-  // Restarts the little roll and the squash.
-  for (const [node, kind] of [[$("effort-name"), up ? "up" : "sink"], [$("slide-thumb"), "hop"]]) { node.className = ""; void node.offsetWidth; node.className = kind; }
+  // Restarts the little roll and the squash in a single reflow.
+  const anims = [[$("effort-name"), up ? "up" : "sink"], [$("slide-thumb"), "hop"]];
+  for (const [node] of anims) node.className = "";
+  void $("effort-name").offsetWidth;
+  for (const [node, kind] of anims) node.className = kind;
 }
 function toggleEffort(open = $("effort-pop").hidden) {
+  if (!open) sliding = false;
   if (open === !$("effort-pop").hidden) return;
   $("effort-pop").hidden = !open;
   $("effort-toggle").setAttribute("aria-expanded", String(open));
@@ -513,10 +533,15 @@ function toggleEffort(open = $("effort-pop").hidden) {
   if (!$("effort").disabled) $("effort").focus();
 }
 /* Mode: how the agent goes about it. */
+let modeKey = "";
 function drawMode(item, found) {
   const names = [item.plan_mode && "Plan", item.fast && "Fast"].filter(Boolean);
-  $("mode").replaceChildren(svg(item.fast ? "fast" : item.plan_mode ? "plan" : "mode"), names.join(" + ") || "Mode");
-  $("mode").classList.toggle("on", names.length > 0);
+  const nextKey = [item.provider, item.plan_mode, item.fast, Boolean(found?.fast), can(item, "plan")].join("\0");
+  if (modeKey !== nextKey) {
+    modeKey = nextKey;
+    $("mode").replaceChildren(svg(item.fast ? "fast" : item.plan_mode ? "plan" : "mode"), names.join(" + ") || "Mode");
+    $("mode").classList.toggle("on", names.length > 0);
+  }
   $("mode").onclick = () => menu($("mode"), [
     { label: "Plan", hint: can(item, "plan") ? "Think first, change nothing" : `${agentName(item.provider)} has no plan mode`, icon: svg("plan"), toggle: true, on: item.plan_mode, off: !can(item, "plan"), run: () => act("planMode", { data: item.plan_mode ? "0" : "1" }) },
     { label: "Fast", hint: found?.fast || item.fast ? "Quicker answers, uses more of your limit" : "Not with this model", icon: svg("fast"), toggle: true, on: item.fast, off: !found?.fast && !item.fast, run: () => act("fastMode", { data: item.fast ? "0" : "1" }) }
@@ -524,10 +549,14 @@ function drawMode(item, found) {
 }
 /* How full the context is, counted in usage.blood. */
 const meters = new Map();
+let meterKey = "";
 function drawMeter(item) {
   const meter = meters.get(idOf(item));
   $("context").hidden = !meter;
-  if (!meter) return;
+  if (!meter) { meterKey = ""; return; }
+  const nextKey = JSON.stringify([idOf(item), meter, busy(item), can(item, "compact")]);
+  if (meterKey === nextKey) return;
+  meterKey = nextKey;
   $("context").className = meter.level;
   $("meter").querySelector(".track i").style.width = Math.max(meter.pct, 1) + "%";
   $("meter").ariaLabel = $("meter").title = `Context ${meter.pct}% full, ${meter.text}`;
@@ -538,6 +567,7 @@ function drawMeter(item) {
   $("meter-compact").hidden = !can(item, "compact");
 }
 function openMeter(open = $("meter-more").hidden) {
+  if ($("meter-more").hidden === !open) return;
   $("meter-more").hidden = !open;
   $("meter").setAttribute("aria-expanded", String(open));
   if (!open) return;
@@ -590,7 +620,7 @@ function drawTasks(item) {
   box.querySelector(".tasks-sub").textContent = allDone ? "100% · Ready" : `${pct}% · ${left} left`;
   box.querySelector(".tasks-list").replaceChildren(...tasks.map((task, idx) =>
     el("li", { className: task.status },
-      el("span", { className: "tasks-mark", "aria-hidden": "true", textContent: task.status === "completed" ? "✓" : String(idx + 1) }),
+      el("span", { className: "tasks-mark", ariaHidden: "true", textContent: task.status === "completed" ? "✓" : String(idx + 1) }),
       el("span", { className: "tasks-step", textContent: task.text }))));
 }
 let wasWorking = false;
@@ -658,8 +688,14 @@ function imageButton(src, name) {
     const viewer = el("dialog", { className: "image-viewer", ariaLabel: name },
       el("button", { className: "only", ariaLabel: "Close image", onclick: () => viewer.close() }, svg("close")),
       el("img", { alt: name, src }));
+    viewer.setAttribute("closedby", "any");
     viewer.onclose = () => viewer.remove();
-    viewer.onclick = event => { if (event.target === viewer) viewer.close(); };
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      let downOut = false;
+      const out = e => { const r = viewer.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
+      viewer.onpointerdown = e => { downOut = e.target === viewer && out(e); };
+      viewer.onpointerup = e => { if (downOut && e.target === viewer && out(e)) viewer.close(); downOut = false; };
+    }
     document.body.append(viewer);
     viewer.showModal();
   };
@@ -783,16 +819,21 @@ function useSuggestion(i) {
   grow();
   box.focus();
 }
+let mentionTimer = 0, lastMentionQuery = "";
 function suggest() {
   const value = $("input").value, word = wordAt();
   picked = 0;
+  clearTimeout(mentionTimer);
   if (/^\/\S*$/.test(value)) {
     const query = value.toLowerCase();
     const offered = commands.filter(c => !c.hidden);
     const starts = c => c.cmd.toLowerCase().startsWith(query);
     showSuggest([...offered.filter(starts), ...offered.filter(c => !starts(c) && c.cmd.toLowerCase().includes(query.slice(1)))].slice(0, 60).map(c => ({ label: c.cmd, hint: c.desc })));
-  } else if (word) act("mentionFiles", { data: word[1] });
-  else hideSuggest();
+  } else if (word) {
+    const query = word[1];
+    lastMentionQuery = query;
+    mentionTimer = setTimeout(() => { if (wordAt()?.[1] === query) act("mentionFiles", { data: query }); }, 100);
+  } else hideSuggest();
 }
 
 $("composer").onsubmit = event => { event.preventDefault(); submit(); };
@@ -800,7 +841,7 @@ $("input").oninput = () => { grow(); suggest(); clearTimeout(wordTimer); wordTim
 $("input").onfocus = () => { if (chat()) { act("commands"); checkLimits(); } };
 $("input").onblur = () => { hideSuggest(); saveDraft(); };
 $("input").onkeydown = event => {
-  if (event.isComposing) return;
+  if (event.isComposing || event.keyCode === 229) return;
   if (suggestions.length) {
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (step) { event.preventDefault(); picked = (picked + step + suggestions.length) % suggestions.length; showSuggest(suggestions); return; }
@@ -842,17 +883,25 @@ function addDictation(raw) {
   const add = have => have.trim() ? `${have.trimEnd()} ${text}` : text;
   const key = voiceChat || model.selected;
   if (key === model.selected) { setInput(add($("input").value)); askWords(); }
-  else drafts.set(key, add(drafts.get(key) || ""));
+  else {
+    const target = model.projects.find(p => idOf(p) === key);
+    const next = add(drafts.get(key) ?? target?.draft ?? "");
+    drafts.set(key, next);
+    send("chatView", { key, draft: next });
+  }
 }
 $("voice").onclick = dictate;
-$("latest").onclick = () => { $("log").scrollTop = $("log").scrollHeight; $("latest").hidden = true; };
+$("latest").onclick = () => { stuck = true; $("log").scrollTop = $("log").scrollHeight; $("latest").hidden = true; };
 // Only the reader's own hand stops the following. The browser also moves the log when its content or height changes.
 let hand = -Infinity;
 const byHand = () => performance.now() - hand < 400;
 for (const kind of ["wheel", "touchmove", "keydown"]) $("log").addEventListener(kind, () => { hand = performance.now(); }, { passive: true });
-$("log").addEventListener("mousedown", () => { hand = Infinity; $("log").dataset.mouse = ""; });
+$("log").addEventListener("mousedown", event => { if (event.button === 0) hand = Infinity; $("log").dataset.mouse = ""; });
 $("log").addEventListener("blur", () => { delete $("log").dataset.mouse; });
-window.addEventListener("mouseup", () => { if (hand === Infinity) hand = performance.now(); });
+const releaseHand = () => { if (hand === Infinity) hand = performance.now(); };
+window.addEventListener("mouseup", releaseHand);
+window.addEventListener("blur", releaseHand);
+window.addEventListener("dragend", releaseHand);
 $("log").onscroll = () => {
   if (nearEnd()) stuck = true; else if (byHand()) stuck = false;
   $("latest").hidden = stuck;
@@ -909,7 +958,7 @@ $("model").onchange = event => {
   else act("setModel", { model: event.target.value, effort: "" });
 };
 $("custom").onkeydown = event => {
-  if (event.key !== "Enter" || event.isComposing) return;
+  if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
   const value = event.target.value.trim();
   if (!value) return;
@@ -955,11 +1004,15 @@ function drawGauge(item) {
   $("gauge").ariaLabel = `${agentName(item.provider)} usage, ${gauge.detail.replaceAll("\n", ". ")}`;
 }
 $("gauge").onclick = () => openUsage("limits");
+let underKey = "", crumbKey = "";
 function drawUnder(item) {
   drawGauge(item);
   const tree = item.root !== homeOf(item).root;
-  $("env-btn").replaceChildren(svg(tree ? "branch" : "laptop"), tree ? "Worktree" : sshHost || "Local", svg("down"));
   const git = gits.get(idOf(item));
+  const nextKey = [tree, sshHost, git?.branch || "", git?.dirty || 0].join("\0");
+  if (underKey === nextKey) return;
+  underKey = nextKey;
+  $("env-btn").replaceChildren(svg(tree ? "branch" : "laptop"), tree ? "Worktree" : sshHost || "Local", svg("down"));
   $("branch-btn").hidden = !git?.branch;
   if (git?.branch) {
     $("branch-btn").replaceChildren(svg("branch"), el("span", { className: "label", textContent: git.branch }), ...(git.dirty ? [el("small", { textContent: `±${git.dirty}` })] : []), svg("down"));
@@ -1006,8 +1059,14 @@ function setNarrowSidebar(visible) {
   syncSidebar();
 }
 narrowWorkspace.addEventListener("change", () => setNarrowSidebar(false));
+let prefsKey = "";
 function applyPrefs() {
   const p = model.prefs || {}, html = document.documentElement;
+  const theme = p.theme || "system";
+  const light = ["paper", "light"].includes(theme) || (theme === "system" && systemLight.matches);
+  const nextKey = JSON.stringify([p.font_scale || 100, Boolean(p.high_contrast), Boolean(p.reduce_motion), p.accent || "", Boolean(p.compact), Boolean(p.wrap_code), Boolean(p.sidebar_collapsed), theme, p.chat_width || 46, light, p.terminal_history || 4000]);
+  if (nextKey === prefsKey) return;
+  prefsKey = nextKey;
   html.style.fontSize = (p.font_scale || 100) + "%";
   html.dataset.contrast = p.high_contrast ? "high" : "";
   html.toggleAttribute("data-still", Boolean(p.reduce_motion));
@@ -1017,7 +1076,7 @@ function applyPrefs() {
   syncSidebar();
   html.dataset.theme = p.theme || "system";
   html.style.setProperty("--reading-width", (p.chat_width || 46) + "rem");
-  html.toggleAttribute("data-light", ["paper", "light"].includes(p.theme) || (html.dataset.theme === "system" && systemLight.matches));
+  html.toggleAttribute("data-light", light);
   paintTerminals();
 }
 systemLight.onchange = applyPrefs;
@@ -1062,9 +1121,6 @@ function drawState() {
   const item = chat(), switched = shown !== model.selected;
   drawSide();
   drawInbox();
-  if (!$("timeline").hidden) drawTimeline();
-  if (!$("split-chat").hidden) drawSplit();
-  if (!$("points").hidden) drawPoints();
   $("empty").hidden = Boolean(item);
   const skip = document.querySelector(".skip");
   if (skip.hash !== (item ? "#input" : "#open-folder")) {
@@ -1076,6 +1132,8 @@ function drawState() {
   $("side").hidden = !item;
   if (!item) { shown = ""; showPanel(null); return; }
   if (switched) {
+    sliding = false;
+    remoteText = "";
     if (!$("picker").hidden) togglePicker(false);
     toggleEffort(false);
     openMeter(false);
@@ -1090,7 +1148,8 @@ function drawState() {
   $("title").textContent = nameOf(item);
   drawHabit();
   drawLearn();
-  $("crumb").replaceChildren(lookOf(item), el("span", { textContent: projectName(item) }));
+  const home = homeOf(item), nextCrumb = [home?.icon || "folder", home?.tint || "", projectName(item)].join("\0");
+  if (crumbKey !== nextCrumb) { crumbKey = nextCrumb; $("crumb").replaceChildren(lookOf(item), el("span", { textContent: projectName(item) })); }
   drawUnder(item);
   $("hello-project").textContent = projectName(item);
   $("hello-project").title = "Choose another project · " + projectName(item);
@@ -1099,7 +1158,13 @@ function drawState() {
   if (switched) { grow(); drawChips(); $("log").scrollTop = $("log").scrollHeight; $("latest").hidden = true; if (document.activeElement === document.body) $("input").focus(); }
   drawDiff(item, switched);
   if (switched) { askWords(); switchPanel(); }
-  else if (!$("ctx").hidden) drawContext();
-  else if (!$("board").hidden) drawBoard();
+  else if (!$("rpanel").hidden) {
+    if (!$("timeline").hidden) drawTimeline();
+    else if (!$("split-chat").hidden) drawSplit();
+    else if (!$("points").hidden) drawPoints();
+    else if (!$("ctx").hidden) drawContext();
+    else if (!$("board").hidden) drawBoard();
+    else if (!$("review").hidden) syncReviewTrees();
+  }
   $("serve-go").textContent = item.preview_running ? "Stop" : "Run";
 }

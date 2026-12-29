@@ -8,23 +8,24 @@ function el(tag, props = {}, ...children) {
 }
 
 const inlineRe = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|!?\[([^\]\n]*)\]\(([^)\s]+)\)/g;
-function inline(parent, text, artifacts = false) {
+function inline(parent, text, ownerRoot = chat()?.root, chatKey = "", artifacts = false) {
   let last = 0;
+  const root = ownerRoot ? ownerRoot + "/" : "";
   for (const m of text.matchAll(inlineRe)) {
     parent.append(text.slice(last, m.index));
     if (m[1] !== undefined) parent.append(el("code", { textContent: m[1] }));
-    else if (m[2] !== undefined) parent.append(inline(el("strong"), m[2]));
+    else if (m[2] !== undefined) parent.append(inline(el("strong"), m[2], ownerRoot, chatKey, artifacts));
     else {
       let path = m[4];
       try { path = decodeURIComponent(path); } catch {}
-      const root = chat()?.root + "/";
-      if (path.startsWith(root)) path = path.slice(root.length);
+      if (root && path.startsWith(root)) path = path.slice(root.length);
       if (artifacts && artifactPath(path)) {
         parent.append(artifactCard(path.replace(/^(?:\.\/)+/, ""), null));
       } else if (/\.(png|jpe?g|gif|webp)$/i.test(path) && !/^(?:\/|[a-z]+:)/i.test(path) && !path.split("/").includes("..")) {
+        const clean = path.replace(/^\.\//, "");
         parent.append(el("button", { type: "button", className: "link", title: path,
-          textContent: m[3] || path, onclick: () => openWorkspaceFiles(path.replace(/^\.\//, "")) }));
-      } else parent.append(inline(el("span", { className: "link", title: m[4] }), m[3] || m[4]));
+          textContent: m[3] || path, onclick: () => openWorkspaceFiles(clean, 0, chatKey) }));
+      } else parent.append(inline(el("span", { className: "link", title: m[4] }), m[3] || m[4], ownerRoot, chatKey, artifacts));
     }
     last = m.index + m[0].length;
   }
@@ -35,13 +36,14 @@ function inline(parent, text, artifacts = false) {
 const tokenRe = /(\/\/.*$|(?:^|\s)#.*$)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|\b(\d+(?:\.\d+)?)\b|\b(namespace|pub|priv|fn|let|mut|struct|enum|match|if|else|for|in|while|loop|return|break|continue|try|catch|const|import|from|export|default|class|extends|async|await|function|var|def|with|as|static|void|true|false|null|None|Some|impl|use|type|interface|new)\b/gm;
 function paintCode(node, text) {
   let last = 0;
-  const parts = [];
+  const frag = document.createDocumentFragment();
   for (const m of text.matchAll(tokenRe)) {
-    parts.push(text.slice(last, m.index));
-    parts.push(el("span", { className: m[1] ? "t-com" : m[2] ? "t-str" : m[3] ? "t-num" : "t-kw", textContent: m[0] }));
+    if (m.index > last) frag.append(text.slice(last, m.index));
+    frag.append(el("span", { className: m[1] ? "t-com" : m[2] ? "t-str" : m[3] ? "t-num" : "t-kw", textContent: m[0] }));
     last = m.index + m[0].length;
   }
-  node.replaceChildren(...parts, text.slice(last));
+  if (last < text.length) frag.append(text.slice(last));
+  node.replaceChildren(frag);
 }
 
 const blockStart = /^(?:\s*```|#{1,6}\s|\s*[-*+]\s+|\s*\d+[.)]\s+|>|\s*\|.*\|\s*$|(?:---+|\*\*\*+)\s*$)/;
@@ -81,7 +83,7 @@ function blocksOf(text) {
   return blocks;
 }
 
-function buildBlock([kind, text], artifacts = false) {
+function buildBlock([kind, text], ownerRoot, chatKey, artifacts) {
   if (kind === "html" || kind === "svg") {
     if (artifacts) return artifactCard("Preview." + kind, text);
     kind = "code";
@@ -92,25 +94,25 @@ function buildBlock([kind, text], artifacts = false) {
     return el("div", { className: "code" }, el("pre", { tabIndex: 0 }, code),
       el("button", { type: "button", textContent: "Copy", onclick: () => { send("copy", { data: text }); notice("Copied"); } }));
   }
-  if (kind === "ul" || kind === "ol") return el(kind, {}, ...text.split("\n").map(item => inline(el("li"), item, artifacts)));
+  if (kind === "ul" || kind === "ol") return el(kind, {}, ...text.split("\n").map(item => inline(el("li"), item, ownerRoot, chatKey, artifacts)));
   if (kind === "table") {
     const cells = row => row.trim().slice(1, -1).split(/(?<!\\)\|/).map(cell => cell.trim());
     const rows = text.split("\n").filter(row => !/^[\s|:-]+$/.test(row));
     return el("div", { className: "table" }, el("table", {}, ...rows.map((row, at) =>
-      el("tr", {}, ...cells(row).map(cell => inline(el(at ? "td" : "th"), cell, artifacts))))));
+      el("tr", {}, ...cells(row).map(cell => inline(el(at ? "td" : "th"), cell, ownerRoot, chatKey, artifacts))))));
   }
-  return inline(el(kind), text, artifacts);
+  return inline(el(kind), text, ownerRoot, chatKey, artifacts);
 }
 
 /* Only blocks that changed are rebuilt, so a streaming answer never redraws itself. */
 const drawn = new WeakMap();
-function markdown(node, text, artifacts = false) {
+function markdown(node, text, artifacts = false, ownerRoot = chat()?.root, chatKey = "") {
   const before = drawn.get(node) || [];
   const blocks = blocksOf(text);
   blocks.forEach((block, i) => {
     const old = before[i];
     if (old && old[0] === block[0] && old[1] === block[1]) { block[2] = old[2]; return; }
-    block[2] = buildBlock(block, artifacts);
+    block[2] = buildBlock(block, ownerRoot, chatKey, artifacts);
     if (old) old[2].replaceWith(block[2]); else node.append(block[2]);
   });
   before.slice(blocks.length).forEach(old => old[2].remove());

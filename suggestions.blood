@@ -7,10 +7,6 @@ priv struct QuickSuggestion {
     kind: str = "followup"
 }
 
-priv fn sug_contains_ci(haystack: str, needle: str) -> bool {
-    dict_contains_ci(haystack, needle)
-}
-
 priv fn is_numbered_prefix(line: str) -> bool {
     let b = std.bytes.of_str(line)
     if b.len() < 3 { return false }
@@ -24,7 +20,8 @@ priv fn trim_option_label(raw: str) -> str {
     let s = raw.trim()
     let max_len: u64 = 44
     if s.len() <= max_len { return s.clone() }
-    "${s[0..max_len]}…"
+    let end = s.floor_char_boundary(max_len)
+    "${s[0..end]}…"
 }
 
 priv fn extract_option_suggestions(text: str, mut out: Vec<QuickSuggestion>) {
@@ -61,12 +58,12 @@ priv fn generate_suggestions(last_agent_text: str) -> Vec<QuickSuggestion> {
     extract_option_suggestions(text, mut out)
 
     // 2. Detect yes/no or confirmation questions
-    let asks_confirm = sug_contains_ci(text, "would you like") ||
-        sug_contains_ci(text, "should i") ||
-        sug_contains_ci(text, "do you want") ||
-        sug_contains_ci(text, "want me to") ||
-        sug_contains_ci(text, "shall i") ||
-        sug_contains_ci(text, "proceed?")
+    let asks_confirm = dict_contains_ci(text, "would you like") ||
+        dict_contains_ci(text, "should i") ||
+        dict_contains_ci(text, "do you want") ||
+        dict_contains_ci(text, "want me to") ||
+        dict_contains_ci(text, "shall i") ||
+        dict_contains_ci(text, "proceed?")
     if asks_confirm && out.len() < 6 {
         out.push(QuickSuggestion { label: "Yes, go ahead", prompt: "Yes, go ahead and apply that.", kind: "answer" })
         out.push(QuickSuggestion { label: "No, keep as is", prompt: "No, leave it as is for now.", kind: "answer" })
@@ -74,9 +71,9 @@ priv fn generate_suggestions(last_agent_text: str) -> Vec<QuickSuggestion> {
     }
 
     // 3. Context-aware follow-up chips
-    let has_error = sug_contains_ci(text, "error") || sug_contains_ci(text, "failed") || sug_contains_ci(text, "warning")
-    let has_code = sug_contains_ci(text, "changed") || sug_contains_ci(text, "updated") || sug_contains_ci(text, "created") || sug_contains_ci(text, "fixed")
-    let has_plan = sug_contains_ci(text, "plan") || sug_contains_ci(text, "steps") || sug_contains_ci(text, "architecture")
+    let has_error = dict_contains_ci(text, "error") || dict_contains_ci(text, "failed") || dict_contains_ci(text, "warning")
+    let has_code = dict_contains_ci(text, "changed") || dict_contains_ci(text, "updated") || dict_contains_ci(text, "created") || dict_contains_ci(text, "fixed")
+    let has_plan = dict_contains_ci(text, "plan") || dict_contains_ci(text, "steps") || dict_contains_ci(text, "architecture")
 
     if has_error && out.len() < 6 {
         out.push(QuickSuggestion { label: "Fix root cause", prompt: "Find and fix the root cause with a minimal diff, then re-run verification.", kind: "followup" })

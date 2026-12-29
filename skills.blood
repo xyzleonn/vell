@@ -401,9 +401,9 @@ priv fn discover_skills(repo: str, relative: str, depth: u64, mut candidates: Ve
 
 priv fn import_candidate(mut app: App, path: str) needs { Desktop, std.sys.Fs } {
     if app.import_dir.is_empty() || app.saved.selected != app.import_project { return }
-    let repo = std.path.join(app.import_dir, "repo")
+    let repo = resolve(std.path.join(app.import_dir, "repo"))
     let candidate = resolve(std.path.join(repo, path))
-    if candidate.is_empty() || (candidate != repo && !candidate.starts_with("$repo/")) {
+    if repo.is_empty() || candidate.is_empty() || (candidate != repo && !candidate.starts_with("$repo/")) {
         notice("The skill path is outside the downloaded repository.")
         return
     }

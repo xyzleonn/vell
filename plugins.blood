@@ -178,7 +178,7 @@ priv fn install_plugin(mut app: App) needs { Desktop, std.sys.Fs } {
     if draft.name.is_empty() || draft.project != app.saved.selected { return }
     let .Some(index) = selected(app) else { return }
     let project = app.saved.projects[index]
-    let .Some(parent) = install_plugin_parent(draft.project, project.provider) else {
+    let .Some(parent) = install_plugin_parent(project.root, project.provider) else {
         notice("The project plugin folder could not be opened safely.")
         return
     }
@@ -303,9 +303,9 @@ priv fn plugin_github_import_done(mut app: App, status: str) needs { Desktop, st
         return
     }
     let selector = std.sys.Fs.read_text(std.path.join(app.plugin_import_dir, "selector")) ?? ""
-    let repo = std.path.join(app.plugin_import_dir, "repo")
+    let repo = resolve(std.path.join(app.plugin_import_dir, "repo"))
     let target = if selector.is_empty() { repo.clone() } else { resolve(std.path.join(repo, selector)) }
-    if target.is_empty() || (target != repo && !target.starts_with("$repo/")) {
+    if repo.is_empty() || target.is_empty() || (target != repo && !target.starts_with("$repo/")) {
         clean_stage(app.plugin_import_dir)
         app.plugin_import_dir = ""
         notice("The plugin path is outside the downloaded repository.")

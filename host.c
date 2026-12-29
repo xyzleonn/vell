@@ -47,6 +47,7 @@ typedef struct {
     bool terminal, lines, close_input;
     GString *line;
     GByteArray *pending;
+    size_t pending_pos;
 } Child;
 
 static GQueue events = G_QUEUE_INIT;
@@ -58,10 +59,11 @@ static WebKitWebView *shell_view, *preview_view;
 static WebKitWebView *parked;
 static bool agent_tab, halted;
 static unsigned browser_epoch;
-static char *shell_uri, *preview_address, *artifact_uri;
-static guint preview_retry;
+static char *shell_uri, *preview_address, *artifact_uri, *assets_directory;
+static guint preview_retry, tick_id, sigterm_id, sigint_id, close_timeout_id;
 static unsigned preview_attempts;
 static bool preview_load_failed;
+static GSocketService *agent_service;
 #endif
 static bool closed;
 #ifndef __APPLE__
@@ -73,6 +75,20 @@ static char *view_directory;
 
 static char *copy_text(const char *text, size_t length) {
     return g_strndup(text, length);
+}
+
+static const char *json_str_member(JsonObject *object, const char *name, const char *fallback) {
+    JsonNode *member = json_object_get_member(object, name);
+    if (!member || !JSON_NODE_HOLDS_VALUE(member) || json_node_get_value_type(member) != G_TYPE_STRING)
+        return fallback;
+    const char *value = json_node_get_string(member);
+    return value ? value : fallback;
+}
+
+static gboolean close_on_signal(gpointer unused) {
+    (void)unused;
+    closed = true;
+    return G_SOURCE_REMOVE;
 }
 
 static void event(const char *op, const char *key, const char *data, size_t length) {
@@ -113,13 +129,13 @@ static void remote_message(const char *json, size_t length) {
  * {"op":"remote"} asks for the state, "on" changes it. */
 static void ssh_picker(void);
 static bool remote_switch(const char *json) {
+    if (!strstr(json, "\"remote\"") && !strstr(json, "\"sshPicker\"")) return false;
     g_autoptr(JsonParser) parser = json_parser_new();
-    if ((!strstr(json, "\"remote\"") && !strstr(json, "\"sshPicker\"")) ||
-        !json_parser_load_from_data(parser, json, -1, NULL)) return false;
+    if (!json_parser_load_from_data(parser, json, -1, NULL)) return false;
     JsonNode *node = json_parser_get_root(parser);
     if (!node || !JSON_NODE_HOLDS_OBJECT(node)) return false;
     JsonObject *request = json_node_get_object(node);
-    const char *op = json_object_get_string_member_with_default(request, "op", "");
+    const char *op = json_str_member(request, "op", "");
     if (!g_strcmp0(op, "sshPicker")) { ssh_picker(); return true; }
     if (g_strcmp0(op, "remote")) return false;
     if (ssh_window) return true;
@@ -194,18 +210,19 @@ static void browser_message(WebKitUserContentManager *manager, WebKitJavascriptR
     else g_free(json);
 }
 
-static char *origin_of(const char *address) {
+static bool is_local_uri(const char *address) {
+    if (!address) return false;
     g_autoptr(GUri) uri = g_uri_parse(address, G_URI_FLAGS_NONE, NULL);
-    if (!uri || !g_uri_get_scheme(uri) || !g_uri_get_host(uri) || g_uri_get_userinfo(uri)) return NULL;
+    if (!uri || !g_uri_get_scheme(uri) || !g_uri_get_host(uri) || g_uri_get_userinfo(uri)) return false;
     const char *scheme = g_uri_get_scheme(uri);
     const char *host = g_uri_get_host(uri);
-    if (strcmp(scheme, "http") && strcmp(scheme, "https")) return NULL;
-    if (strcmp(host, "127.0.0.1") && strcmp(host, "localhost") && strcmp(host, "::1")) return NULL;
-    return g_strdup_printf("%s|%s|%d", scheme, host, g_uri_get_port(uri));
+    if (strcmp(scheme, "http") && strcmp(scheme, "https")) return false;
+    return !strcmp(host, "127.0.0.1") || !strcmp(host, "localhost") || !strcmp(host, "::1");
 }
 
 /* The browser goes anywhere on the web, but never to local files or other programs' schemes. */
 static bool browsable(const char *uri) {
+    if (!uri) return false;
     const char *schemes[] = { "http:", "https:", "about:", "blob:", "data:" };
     for (size_t i = 0; i < G_N_ELEMENTS(schemes); i++)
         if (!g_ascii_strncasecmp(uri, schemes[i], strlen(schemes[i]))) return true;
@@ -274,6 +291,7 @@ static gboolean rebuilt_ui, close_asked;
 
 static gboolean close_timeout(gpointer unused) {
     (void)unused;
+    close_timeout_id = 0;
     closed = true;
     return G_SOURCE_REMOVE;
 }
@@ -288,15 +306,9 @@ static gboolean closing(GtkWidget *widget, GdkEvent *unused, gpointer data) {
         close_asked = TRUE;
         webkit_web_view_evaluate_javascript(shell_view, "document.getElementById('quit').click()", -1,
                                             NULL, NULL, NULL, NULL, NULL);
-        g_timeout_add_seconds(2, close_timeout, NULL);
+        close_timeout_id = g_timeout_add_seconds(2, close_timeout, NULL);
     }
     return TRUE;
-}
-
-static gboolean close_on_signal(gpointer unused) {
-    (void)unused;
-    closed = true;
-    return G_SOURCE_REMOVE;
 }
 
 static void serve_agents(void);
@@ -308,14 +320,23 @@ int32_t bw_init(const char *directory, size_t length) {
     // The rebuilt interface is its own app, as in the macOS bundle.
     g_set_prgname(rebuilt_ui ? "vell" : "bloodline");
     if (!gtk_init_check(NULL, NULL)) return 0;
-    signal(SIGPIPE, SIG_IGN);
-    g_unix_signal_add(SIGTERM, close_on_signal, NULL);
-    g_unix_signal_add(SIGINT, close_on_signal, NULL);
-    children = g_hash_table_new(g_str_hash, g_str_equal);
     g_autofree char *page = g_build_filename(base, "index.html", NULL);
-    view_directory = g_strdup(base);
-    shell_uri = g_filename_to_uri(page, NULL, NULL);
-    if (!shell_uri || !g_file_test(page, G_FILE_TEST_IS_REGULAR)) return 0;
+    g_autofree char *uri = g_filename_to_uri(page, NULL, NULL);
+    if (!uri || !g_file_test(page, G_FILE_TEST_IS_REGULAR)) return 0;
+    signal(SIGPIPE, SIG_IGN);
+    sigterm_id = g_unix_signal_add(SIGTERM, close_on_signal, NULL);
+    sigint_id = g_unix_signal_add(SIGINT, close_on_signal, NULL);
+    children = g_hash_table_new(g_str_hash, g_str_equal);
+    assets_directory = g_strdup(base);
+    if (rebuilt_ui) {
+        g_autofree char *parent = g_path_get_dirname(base);
+        g_autofree char *remote_view = g_build_filename(parent, "view", NULL);
+        g_autofree char *remote_index = g_build_filename(remote_view, "index.html", NULL);
+        view_directory = g_file_test(remote_index, G_FILE_TEST_IS_REGULAR) ? g_steal_pointer(&remote_view) : g_strdup(base);
+    } else {
+        view_directory = g_strdup(base);
+    }
+    shell_uri = g_steal_pointer(&uri);
     window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_window_set_title(GTK_WINDOW(window), rebuilt_ui ? "Vell" : "Bloodline");
     // Keep the title bar and bottom controls reachable on smaller displays.
@@ -366,7 +387,7 @@ int32_t bw_init(const char *directory, size_t length) {
     gtk_widget_set_no_show_all(preview_box, TRUE);
     gtk_paned_pack2(GTK_PANED(layout), preview_box, TRUE, FALSE);
     gtk_widget_show_all(window);
-    g_timeout_add_seconds(20, tick, NULL);
+    tick_id = g_timeout_add_seconds(20, tick, NULL);
     webkit_web_view_load_uri(shell_view, shell_uri);
     if (!ssh_window) serve_agents();
     return 1;
@@ -391,9 +412,15 @@ void bw_display(const char *json, size_t length) {
     if (ssh_backend) { ssh_display(json, length); return; }
     if (closed || !shell_view) return;
     web_broadcast(json, length);
-    g_autofree char *value = copy_text(json, length);
-    g_autofree char *script = g_strdup_printf("window.receive?.(%s)", value);
-    webkit_web_view_evaluate_javascript(shell_view, script, -1, NULL, NULL, NULL, NULL, NULL);
+    static const char prefix[] = "window.receive?.(";
+    const size_t prefix_len = sizeof prefix - 1;
+    const size_t total = prefix_len + length + 1;
+    g_autofree char *script = g_malloc(total + 1);
+    memcpy(script, prefix, prefix_len);
+    memcpy(script + prefix_len, json, length);
+    script[prefix_len + length] = ')';
+    script[total] = '\0';
+    webkit_web_view_evaluate_javascript(shell_view, script, (gssize)total, NULL, NULL, NULL, NULL, NULL);
 }
 
 static gboolean reload_preview(gpointer unused) {
@@ -406,9 +433,8 @@ static gboolean reload_preview(gpointer unused) {
 static gboolean preview_failed(WebKitWebView *view, WebKitLoadEvent phase, const char *uri, GError *reason, gpointer unused) {
     (void)phase;
     (void)unused;
-    g_autofree char *origin = origin_of(uri);
     // Only a server on this computer may still be starting; other failures show WebKit's own page.
-    if (view != preview_view || !origin || !preview_address ||
+    if (view != preview_view || !is_local_uri(uri) || !preview_address ||
         g_error_matches(reason, WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_CANCELLED)) return FALSE;
     preview_load_failed = true;
     if (preview_attempts++ < 15) {
@@ -422,8 +448,9 @@ static gboolean preview_failed(WebKitWebView *view, WebKitLoadEvent phase, const
 
 static void preview_progress(WebKitWebView *view, WebKitLoadEvent stage, gpointer unused) {
     (void)unused;
+    if (view != preview_view) return;
     if (stage == WEBKIT_LOAD_STARTED) preview_load_failed = false;
-    if (stage == WEBKIT_LOAD_FINISHED && !preview_load_failed && view == preview_view && preview_address)
+    if (stage == WEBKIT_LOAD_FINISHED && !preview_load_failed && preview_address)
         event("webReady", "", preview_address, strlen(preview_address));
 }
 
@@ -648,19 +675,21 @@ static void acted(GObject *view, GAsyncResult *result, gpointer data) {
 
 static void asked(GObject *source, GAsyncResult *result, gpointer data) {
     Request *request = data;
-    g_autofree char *line = g_data_input_stream_read_line_finish(G_DATA_INPUT_STREAM(source), result, NULL, NULL);
+    gsize line_len = 0;
+    g_autofree char *line = g_data_input_stream_read_line_finish(G_DATA_INPUT_STREAM(source), result, &line_len, NULL);
     g_autoptr(JsonParser) parser = json_parser_new();
-    if (!line || !json_parser_load_from_data(parser, line, -1, NULL) || !JSON_NODE_HOLDS_OBJECT(json_parser_get_root(parser))) {
+    if (!line || line_len >= MAX_EVENT / 2 || !json_parser_load_from_data(parser, line, (gssize)line_len, NULL) ||
+        !JSON_NODE_HOLDS_OBJECT(json_parser_get_root(parser))) {
         answer(request, false, "Unreadable request.");
         return;
     }
     JsonObject *object = json_node_get_object(json_parser_get_root(parser));
-    const char *op = json_object_get_string_member_with_default(object, "op", "");
+    const char *op = json_str_member(object, "op", "");
     if (halted || request->epoch != browser_epoch) { answer(request, false, "Agent browsing stopped."); return; }
     switch_browser(true);
     event("webWatch", "", op, strlen(op));
     if (!strcmp(op, "open")) {
-        const char *url = json_object_get_string_member_with_default(object, "url", "");
+        const char *url = json_str_member(object, "url", "");
         if (!g_str_has_prefix(url, "http://") && !g_str_has_prefix(url, "https://")) {
             answer(request, false, "Only http and https addresses can be opened.");
             return;
@@ -693,7 +722,7 @@ static void asked(GObject *source, GAsyncResult *result, gpointer data) {
     GVariantDict arguments;
     g_variant_dict_init(&arguments, NULL);
     g_variant_dict_insert(&arguments, "ref", "i", (gint32)json_object_get_int_member_with_default(object, "ref", -1));
-    g_variant_dict_insert(&arguments, "text", "s", json_object_get_string_member_with_default(object, "text", ""));
+    g_variant_dict_insert(&arguments, "text", "s", json_str_member(object, "text", ""));
     g_variant_dict_insert(&arguments, "submit", "i", (gint32)json_object_get_boolean_member_with_default(object, "submit", FALSE));
     g_variant_dict_insert(&arguments, "typing", "i", (gint32)!strcmp(op, "type"));
     webkit_web_view_call_async_javascript_function(preview_view,
@@ -844,6 +873,12 @@ static void deliver(Child *child, int fd, const char *data, size_t length) {
             const char *end = memchr(str + pos, '\n', len - pos);
             if (!end) break;
             size_t size = (size_t)(end - (str + pos));
+            if (size > MAX_EVENT / 2) {
+                g_string_truncate(child->line, 0);
+                event("childError", child->key, "Provider message exceeded the limit.", 36);
+                if (kill(-child->pid, SIGTERM) < 0 && errno == ESRCH) kill(child->pid, SIGTERM);
+                return;
+            }
             event("childLine", child->key, str + pos, size);
             pos += size + 1;
         }
@@ -851,7 +886,7 @@ static void deliver(Child *child, int fd, const char *data, size_t length) {
         if (child->line->len > MAX_EVENT / 2) {
             g_string_truncate(child->line, 0);
             event("childError", child->key, "Provider message exceeded the limit.", 36);
-            kill(-child->pid, SIGTERM);
+            if (kill(-child->pid, SIGTERM) < 0 && errno == ESRCH) kill(child->pid, SIGTERM);
         }
     } else {
         const char *op = child->lines ? "childError" : "childLog";
@@ -892,13 +927,38 @@ static gboolean read_child(gint fd, GIOCondition condition, gpointer data) {
 
 static gboolean flush_child(gint fd, GIOCondition condition, gpointer data) {
     Child *child = data;
-    while (child->pending->len && !(condition & (G_IO_HUP | G_IO_ERR))) {
-        ssize_t size = write(fd, child->pending->data, child->pending->len);
-        if (size > 0) g_byte_array_remove_range(child->pending, 0, size);
-        else if (errno == EAGAIN) return TRUE;
-        else if (errno != EINTR) break;
+    bool failed = (condition & (G_IO_HUP | G_IO_ERR)) != 0;
+    while (!failed && child->pending_pos < child->pending->len) {
+        size_t remain = child->pending->len - child->pending_pos;
+        ssize_t size = write(fd, child->pending->data + child->pending_pos, remain);
+        if (size > 0) {
+            child->pending_pos += (size_t)size;
+            if (child->pending_pos == child->pending->len) {
+                g_byte_array_set_size(child->pending, 0);
+                child->pending_pos = 0;
+            } else if (child->pending_pos > 65536) {
+                g_byte_array_remove_range(child->pending, 0, (guint)child->pending_pos);
+                child->pending_pos = 0;
+            }
+        } else if (size < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            return TRUE;
+        } else if (size < 0 && errno == EINTR) {
+            continue;
+        } else {
+            failed = true;
+            break;
+        }
     }
     child->input_id = 0;
+    if (failed) {
+        g_byte_array_set_size(child->pending, 0);
+        child->pending_pos = 0;
+        if (!child->terminal && child->input >= 0) {
+            close(child->input);
+            child->input = -1;
+        }
+        return FALSE;
+    }
     if (child->close_input && child->input >= 0) { close(child->input); child->input = -1; }
     return FALSE;
 }
@@ -925,6 +985,10 @@ static void child_ended(GPid pid, gint status, gpointer data) {
         child->output_id = 0;
         for (unsigned i = 0; i < 16 && read_child(child->output, G_IO_HUP, child); ++i) {}
     }
+    if (child->lines && child->line->len > 0) {
+        event("childLine", child->key, child->line->str, child->line->len);
+        g_string_truncate(child->line, 0);
+    }
     if (child->error_id) {
         g_source_remove(child->error_id);
         child->error_id = 0;
@@ -940,6 +1004,7 @@ static void child_ended(GPid pid, gint status, gpointer data) {
 
 static void child_setup(gpointer unused) {
     (void)unused;
+    signal(SIGPIPE, SIG_DFL);
 #ifndef __APPLE__
     prctl(PR_SET_PDEATHSIG, SIGTERM);
 #endif
@@ -955,14 +1020,25 @@ static void nonblocking(int fd) {
 int32_t bw_start(const char *payload, size_t length) {
     g_autoptr(JsonParser) parser = json_parser_new();
     if (!json_parser_load_from_data(parser, payload, length, NULL)) return 0;
-    JsonObject *spec = json_node_get_object(json_parser_get_root(parser));
-    const char *key = json_object_get_string_member(spec, "key");
-    const char *cwd = json_object_get_string_member(spec, "cwd");
-    const char *mode = json_object_get_string_member(spec, "mode");
-    JsonArray *args = json_object_get_array_member(spec, "args");
-    if (!key || !cwd || !mode || !args || !json_array_get_length(args) || g_hash_table_contains(children, key)) return 0;
-    g_auto(GStrv) argv = g_new0(char *, json_array_get_length(args) + 1);
-    for (guint i = 0; i < json_array_get_length(args); ++i) argv[i] = g_strdup(json_array_get_string_element(args, i));
+    JsonNode *root = json_parser_get_root(parser);
+    if (!root || !JSON_NODE_HOLDS_OBJECT(root)) return 0;
+    JsonObject *spec = json_node_get_object(root);
+    const char *key = json_str_member(spec, "key", NULL);
+    const char *cwd = json_str_member(spec, "cwd", NULL);
+    const char *mode = json_str_member(spec, "mode", NULL);
+    JsonNode *args_node = json_object_get_member(spec, "args");
+    if (!key || !cwd || !mode || !args_node || !JSON_NODE_HOLDS_ARRAY(args_node) || g_hash_table_contains(children, key)) return 0;
+    JsonArray *args = json_node_get_array(args_node);
+    guint argc = json_array_get_length(args);
+    if (!argc) return 0;
+    g_auto(GStrv) argv = g_new0(char *, argc + 1);
+    for (guint i = 0; i < argc; ++i) {
+        JsonNode *el = json_array_get_element(args, i);
+        if (!el || !JSON_NODE_HOLDS_VALUE(el) || json_node_get_value_type(el) != G_TYPE_STRING) return 0;
+        const char *arg = json_node_get_string(el);
+        if (!arg) return 0;
+        argv[i] = g_strdup(arg);
+    }
 #ifdef __APPLE__
     if (!strcmp(argv[0], "/proc/self/exe")) {
         g_free(argv[0]);
@@ -977,12 +1053,15 @@ int32_t bw_start(const char *payload, size_t length) {
     child->line = g_string_new(NULL);
     child->pending = g_byte_array_new();
     g_autoptr(GError) error = NULL;
+    int saved_errno = 0;
     if (child->terminal) {
         struct winsize size = {.ws_row = 24, .ws_col = 80};
         g_auto(GStrv) environment = g_get_environ();
         environment = g_environ_setenv(g_steal_pointer(&environment), "TERM", "xterm-256color", TRUE);
         child->pid = forkpty(&child->output, NULL, NULL, &size);
+        if (child->pid < 0) saved_errno = errno;
         if (!child->pid) {
+            signal(SIGPIPE, SIG_DFL);
 #ifndef __APPLE__
             prctl(PR_SET_PDEATHSIG, SIGTERM);
 #endif
@@ -993,11 +1072,13 @@ int32_t bw_start(const char *payload, size_t length) {
         if (child->pid > 0) child->input = child->output;
     } else {
         if (!g_spawn_async_with_pipes(cwd, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD,
-                                     child_setup, NULL, &child->pid, &child->input, &child->output, &child->error, &error))
+                                     child_setup, NULL, &child->pid, &child->input, &child->output, &child->error, &error)) {
+            saved_errno = errno;
             child->pid = 0;
+        }
     }
     if (child->pid <= 0) {
-        const char *message = error ? error->message : strerror(errno);
+        const char *message = error ? error->message : strerror(saved_errno);
         event("hostError", key, message, strlen(message));
         free_child(child);
         return 0;
@@ -1015,10 +1096,14 @@ int32_t bw_start(const char *payload, size_t length) {
 int32_t bw_write(const char *key, size_t key_length, const char *data, size_t length) {
     g_autofree char *name = copy_text(key, key_length);
     Child *child = g_hash_table_lookup(children, name);
-    if (!child || child->input < 0 || length > MAX_TX - child->pending->len) return 0;
+    if (!child || child->input < 0 || length > MAX_TX - (child->pending->len - child->pending_pos)) return 0;
     g_byte_array_append(child->pending, (const guchar *)data, length);
-    if (!child->input_id && flush_child(child->input, 0, child))
-        child->input_id = g_unix_fd_add(child->input, G_IO_OUT | G_IO_HUP | G_IO_ERR, flush_child, child);
+    if (!child->input_id) {
+        if (flush_child(child->input, 0, child))
+            child->input_id = g_unix_fd_add(child->input, G_IO_OUT | G_IO_HUP | G_IO_ERR, flush_child, child);
+        else if (!child->terminal && child->input < 0 && !child->close_input)
+            return 0;
+    }
     return 1;
 }
 
@@ -1034,7 +1119,7 @@ void bw_resize(const char *key, size_t length, int32_t rows, int32_t cols) {
 static gboolean force_stop(gpointer data) {
     Child *child = data;
     child->stop_id = 0;
-    kill(-child->pid, SIGKILL);
+    if (kill(-child->pid, SIGKILL) < 0 && errno == ESRCH) kill(child->pid, SIGKILL);
     return FALSE;
 }
 
@@ -1042,7 +1127,7 @@ void bw_stop(const char *key, size_t length) {
     g_autofree char *name = copy_text(key, length);
     Child *child = g_hash_table_lookup(children, name);
     if (child && !child->stop_id) {
-        kill(-child->pid, SIGTERM);
+        if (kill(-child->pid, SIGTERM) < 0 && errno == ESRCH) kill(child->pid, SIGTERM);
         child->stop_id = g_timeout_add(1500, force_stop, child);
     }
 }
@@ -1072,8 +1157,9 @@ int64_t bw_image_data(const char *path, size_t length, char *out, size_t capacit
     size_t used = 0;
     while (used < (size_t)st.st_size) {
         ssize_t n = read(fd, bytes + used, st.st_size - used);
+        if (n < 0 && errno == EINTR) continue;
         if (n <= 0) { close(fd); return -1; }
-        used += n;
+        used += (size_t)n;
     }
     close(fd);
     int state = 0, save = 0;
@@ -1104,7 +1190,15 @@ int32_t bw_kind(const char *path, size_t length) {
 void bw_shutdown(void) {
     closed = true;
 #ifndef __APPLE__
-    if (artery_picker) g_subprocess_force_exit(artery_picker);
+    browser_epoch++;
+    if (artery_picker) {
+        g_subprocess_force_exit(artery_picker);
+        g_clear_object(&artery_picker);
+    }
+    if (agent_service) {
+        g_socket_service_stop(agent_service);
+        g_clear_object(&agent_service);
+    }
 #endif
     if (!children) return;
 #ifdef __APPLE__
@@ -1124,24 +1218,39 @@ void bw_shutdown(void) {
         g_hash_table_iter_remove(&iterator);
         free_child(child);
     }
-    g_hash_table_unref(children);
+    g_clear_pointer(&children, g_hash_table_unref);
     if (ssh_backend) {
-        if (ssh_socket_path) unlink(ssh_socket_path);
-        if (ssh_peer >= 0) close(ssh_peer);
-        if (ssh_listener >= 0) close(ssh_listener);
+        g_clear_handle_id(&ssh_expiry, g_source_remove);
+        g_clear_handle_id(&ssh_read_id, g_source_remove);
+        g_clear_handle_id(&ssh_accept_id, g_source_remove);
+        g_clear_handle_id(&ssh_sigterm_id, g_source_remove);
+        g_clear_handle_id(&ssh_sigint_id, g_source_remove);
+        if (ssh_socket_path) {
+            unlink(ssh_socket_path);
+            g_clear_pointer(&ssh_socket_path, g_free);
+        }
+        if (ssh_peer >= 0) { close(ssh_peer); ssh_peer = -1; }
+        if (ssh_listener >= 0) { close(ssh_listener); ssh_listener = -1; }
+        if (ssh_input) { g_string_free(ssh_input, TRUE); ssh_input = NULL; }
     }
-    if (state_lock >= 0) close(state_lock);
+    if (state_lock >= 0) { close(state_lock); state_lock = -1; }
     g_queue_clear_full(&events, g_free);
 #ifndef __APPLE__
-    if (window) gtk_widget_destroy(window);
-    g_free(shell_uri);
-    if (preview_retry) g_source_remove(preview_retry);
-    g_free(preview_address);
+    g_clear_handle_id(&tick_id, g_source_remove);
+    g_clear_handle_id(&sigterm_id, g_source_remove);
+    g_clear_handle_id(&sigint_id, g_source_remove);
+    g_clear_handle_id(&close_timeout_id, g_source_remove);
+    g_clear_handle_id(&preview_retry, g_source_remove);
+    if (window) { gtk_widget_destroy(window); window = NULL; shell_view = preview_view = parked = NULL; }
+    g_clear_pointer(&shell_uri, g_free);
+    g_clear_pointer(&preview_address, g_free);
+    g_clear_pointer(&assets_directory, g_free);
 #endif
 }
 
 int64_t bw_temp(const char *parent, size_t length, char *out, size_t capacity) {
     g_autofree char *folder = copy_text(parent, length);
+    if (strlen(folder) != length) return -1;
     g_autofree char *stage = g_build_filename(folder, ".workbench-XXXXXX", NULL);
     if (!g_mkdtemp(stage)) return -1;
     size_t size = strlen(stage);
@@ -1156,6 +1265,7 @@ int64_t bw_temp(const char *parent, size_t length, char *out, size_t capacity) {
 int32_t bw_publish(const char *stage, size_t stage_length, const char *target, size_t target_length) {
     g_autofree char *source_name = copy_text(stage, stage_length);
     g_autofree char *target_name = copy_text(target, target_length);
+    if (strlen(source_name) != stage_length || strlen(target_name) != target_length) return 0;
     return renameat2(AT_FDCWD, source_name, AT_FDCWD, target_name, RENAME_NOREPLACE) == 0;
 }
 
@@ -1208,6 +1318,7 @@ void bw_copy(const char *text, size_t length) {
 // One holder per file. The kernel ends the lock with its process, also after a crash. -1: someone else has it.
 int32_t bw_lock(const char *path, size_t length) {
     g_autofree char *file = copy_text(path, length);
+    if (strlen(file) != length) return -1;
     int lock = open(file, O_NOFOLLOW | O_CLOEXEC | O_CREAT | O_RDWR, 0600);
     if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB) == 0) return lock;
     close(lock);
@@ -1220,6 +1331,7 @@ void bw_unlock(int32_t lock) {
 
 int32_t bw_lock_state(const char *path, size_t length) {
     g_autofree char *folder = copy_text(path, length);
+    if (strlen(folder) != length) return 0;
     g_autofree char *file = g_build_filename(folder, "workspace.lock", NULL);
     // An overnight pass holds it for the moment it takes to save a result.
     for (int tries = 0; tries < 20; tries++) {
@@ -1233,6 +1345,7 @@ int32_t bw_lock_state(const char *path, size_t length) {
 int64_t bw_read_tail(const char *path, size_t length, char *out, size_t capacity) {
     if (!path || !out || capacity == 0) return -1;
     g_autofree char *target = copy_text(path, length);
+    if (strlen(target) != length) return -1;
     int fd = open(target, O_RDONLY | O_CLOEXEC);
     if (fd < 0) return -1;
     struct stat st;
@@ -1250,6 +1363,7 @@ int64_t bw_read_tail(const char *path, size_t length, char *out, size_t capacity
     size_t got = 0;
     while (got < want) {
         ssize_t n = read(fd, out + got, want - got);
+        if (n < 0 && errno == EINTR) continue;
         if (n <= 0) break;
         got += (size_t)n;
     }
@@ -1304,10 +1418,11 @@ int32_t bw_restore(const char *root, size_t rn, const char *path, size_t pn,
         size_t pos = 0;
         for (;;) {
             ssize_t n = read(fd, buf, sizeof buf);
+            if (n < 0 && errno == EINTR) continue;
             if (n < 0) goto done;
             if (!n) break;
-            if (pos + n > en || memcmp(buf, expected + pos, n)) { result = 0; goto done; }
-            pos += n;
+            if (pos + (size_t)n > en || memcmp(buf, expected + pos, (size_t)n)) { result = 0; goto done; }
+            pos += (size_t)n;
         }
         if (pos != en) { result = 0; goto done; }
     }
@@ -1320,8 +1435,9 @@ int32_t bw_restore(const char *root, size_t rn, const char *path, size_t pn,
         size_t pos = 0;
         while (pos < on) {
             ssize_t n = write(tmp, original + pos, on - pos);
+            if (n < 0 && errno == EINTR) continue;
             if (n <= 0) goto done;
-            pos += n;
+            pos += (size_t)n;
         }
         if ((mode == 1 && fchmod(tmp, st.st_mode & 0777)) || fsync(tmp)) goto done;
     }

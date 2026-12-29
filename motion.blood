@@ -148,10 +148,13 @@ priv fn css_prop_frame(property: str, value: i64) -> str {
     match property {
         "slide_y" => "transform: translateY(${value}px);"
         "scale" => {
-            let whole = value / 100
-            let frac = value % 100
-            let pad = if frac < 10 && frac >= 0 { "0" } else { "" }
-            "transform: scale($whole.$pad$frac);"
+            let neg = value < 0
+            let abs_v = if neg { 0 - value } else { value }
+            let whole = abs_v / 100
+            let frac = abs_v % 100
+            let pad = if frac < 10 { "0" } else { "" }
+            let sign = if neg { "-" } else { "" }
+            "transform: scale($sign$whole.$pad$frac);"
         }
         "fade" => {
             let clamped = if value < 0 { 0 } else if value > 100 { 100 } else { value }
@@ -201,19 +204,19 @@ priv fn build_animation(raw_spec: AnimationSpec, reduce_motion: bool) -> Animati
         }
         move p
     }
+    let full_frames: Vec<i64> = []
+    let span = spec.to_val - spec.from_val
+    for pm in permilles {
+        full_frames.push(spec.from_val + (span * pm) / 1000)
+    }
     let frames: Vec<i64> = if reduce_motion {
         [spec.to_val]
     } else {
-        let f: Vec<i64> = []
-        let span = spec.to_val - spec.from_val
-        for pm in permilles {
-            f.push(spec.from_val + (span * pm) / 1000)
-        }
-        move f
+        full_frames.clone()
     }
     let curve: Vec<i64> = []
     for pm in permilles { curve.push(pm / 10) }
-    let blood_code = generate_blood_anim_code(spec, frames)
+    let blood_code = generate_blood_anim_code(spec, full_frames)
     let css_code = generate_css_anim_code(spec)
     AnimationOutput {
         spec: move spec,

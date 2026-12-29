@@ -111,6 +111,7 @@ priv fn run_diff_analysis(mut project: Project, mut run: Connection, directory: 
         return
     }
     run.explain_text = ""
+    run.explain_provider = provider.clone()
     run.explain_dir = move scratch
     project.explaining = true
     if provider == "antigravity" {
@@ -122,6 +123,13 @@ priv fn run_diff_analysis(mut project: Project, mut run: Connection, directory: 
 }
 
 priv fn explanation_line(mut run: Connection, line: str) {
+    if run.explain_provider == "gemini" {
+        if run.explain_text.len() < 48000 {
+            if !run.explain_text.is_empty() { run.explain_text.push("\n") }
+            run.explain_text.push(line)
+        }
+        return
+    }
     let bytes = std.bytes.of_str(line)
     let message = std.json.Cursor.new(bytes)
     if property(message, "event") == "result" {
@@ -157,6 +165,7 @@ priv fn explanation_line(mut run: Connection, line: str) {
 priv fn explanation_done(mut project: Project, mut run: Connection, status: str) needs { std.sys.Fs, Desktop } {
     clean_stage(run.explain_dir)
     run.explain_dir = ""
+    run.explain_provider = ""
     project.explaining = false
     if status == "0" && !run.explain_text.is_empty() {
         project.summary = excerpt(run.explain_text, 24000)

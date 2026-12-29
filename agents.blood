@@ -665,6 +665,7 @@ priv fn start_prompt(mut project: Project, mut run: Connection, text: str, lead:
     }
 
     run.streamed = false
+    run.streamed_thinking = false
     run.checks = ""
     run.commands.clear()
     run.prompt = "$lead${plan_lead(project)}$text"
@@ -892,8 +893,11 @@ priv fn on_codex(mut project: Project, mut run: Connection, mut catalogs: Vec<Pr
             }
             "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => {
                 let delta = property(parameters, "delta")
-                thinking_chunk(mut project, delta)
-                emit_thinking_chunk(project, delta)
+                if !delta.is_empty() {
+                    run.streamed_thinking = true
+                    thinking_chunk(mut project, delta)
+                    emit_thinking_chunk(project, delta)
+                }
                 run.streaming_only = true
             }
             "turn/started" => {
@@ -1060,8 +1064,11 @@ priv fn codex_tool(mut project: Project, mut run: Connection, item: std.json.Cur
         "fileChange" => { if complete { append_message(mut project, "tool", "Applied a file change.") } }
         "reasoning" => {
             if complete {
-                let summary = property(item, "summary")
-                if !summary.is_empty() { thinking_chunk(mut project, summary) }
+                if !run.streamed_thinking {
+                    let summary = property(item, "summary")
+                    if !summary.is_empty() { thinking_chunk(mut project, summary) }
+                }
+                run.streamed_thinking = false
             }
         }
         "collabAgentToolCall" | "subAgent" => {
@@ -1114,6 +1121,7 @@ priv fn on_claude(mut project: Project, mut run: Connection, mut catalogs: Vec<P
                 if dtype == "thinking_delta" {
                     let text = property(delta, "thinking")
                     if !text.is_empty() {
+                        run.streamed_thinking = true
                         thinking_chunk(mut project, text)
                         emit_thinking_chunk(project, text)
                     }
@@ -1138,7 +1146,7 @@ priv fn on_claude(mut project: Project, mut run: Connection, mut catalogs: Vec<P
             let cursor = field(field(message, "message"), "content")
             while (cursor.next_elem() ?? .None) is .Some(item) {
                 let kind = property(item, "type")
-                if kind == "thinking" {
+                if kind == "thinking" && !run.streamed_thinking {
                     let text = property(item, "thinking")
                     if !text.is_empty() { thinking_chunk(mut project, text) }
                 }
@@ -1166,6 +1174,7 @@ priv fn on_claude(mut project: Project, mut run: Connection, mut catalogs: Vec<P
                 }
             }
             run.streamed = false
+            run.streamed_thinking = false
         }
         "user" => {
             claude_task_result(mut project, field(message, "tool_use_result"))
@@ -1355,7 +1364,7 @@ priv fn on_acp(mut project: Project, mut run: Connection, mut catalogs: Vec<Prov
     }
     let id = message.u64_or("id", 0) ?? 0
     if id == 0 { return }
-    if id == 5 || id == 6 || id == 11 || id == 12 {
+    if id == 5 || id == 6 || id == 9 || id == 11 || id == 12 {
         if (message.get_field("error") ?? .None) is .Some(err) {
             if (id == 5 || id == 11) && !run.acp_uses_legacy_model && !project.model.is_empty() {
                 run.acp_uses_legacy_model = true
@@ -1363,7 +1372,7 @@ priv fn on_acp(mut project: Project, mut run: Connection, mut catalogs: Vec<Prov
                 return
             }
             let detail = property(err, "message")
-            if !detail.is_empty() { notice("Model option update: ${excerpt(detail, 220)}") }
+            if !detail.is_empty() && id != 9 { notice("Model option update: ${excerpt(detail, 220)}") }
         }
         if id == 5 { acp_continue_after_config(project, mut run) }
         else if id == 6 && !run.prompt.is_empty() { send_prompt(project, mut run) }
@@ -1483,7 +1492,8 @@ priv fn maybe_auto_approve(project: Project, mut run: Connection) needs { Deskto
     if project.plan_mode { return }
     loop {
         let .Some(next) = run.approvals.get_view(0) else { return }
-        if !should_auto_approve(project.access_mode, next.view.title) { return }
+        let session_allowed = next.method == "claude" && run.allowed.contains(next.view.title)
+        if !session_allowed && !should_auto_approve(project.access_mode, next.view.title) { return }
         let pick = for choice in next.view.options {
             if choice.value == "allow" || choice.value.contains("allow") || choice.value.contains("accept") {
                 break choice.value.clone()
@@ -1578,7 +1588,7 @@ priv struct SubagentLaunch {
     agent_profile: str = ""
 }
 
-priv fn spawn_subagent_direct(mut app: App, index: u64, spec: SubagentLaunch) needs { Desktop, std.sys.Env, std.sys.Fs } {
+priv fn spawn_subagent_direct(mut app: App, index: u64, spec: SubagentLaunch) -> bool needs { Desktop, std.sys.Env, std.sys.Fs } {
     let profile_opt = find_agent_profile(app.saved, spec.agent_profile)
     let role = sanitize_setting(spec.role, 48)
     if role.is_empty() {
@@ -1587,7 +1597,7 @@ priv fn spawn_subagent_direct(mut app: App, index: u64, spec: SubagentLaunch) ne
     let prompt = excerpt(spec.prompt.trim(), 8000)
     if prompt.is_empty() {
         notice("Enter a task prompt for the sub-agent.")
-        return
+        return false
     }
     let provider = spec.provider.clone()
     if !is_provider(provider) {
@@ -1618,9 +1628,13 @@ priv fn spawn_subagent_direct(mut app: App, index: u64, spec: SubagentLaunch) ne
     if is_api {
         let .Some(binding) = find_binding(app.saved, provider) else {
             notice("API binding for $provider was not found.")
-            return
+            return false
         }
         let used_model = resolve_binding_model(model, binding)
+        if binding.protocol == "gemini" && !safe_model_segment(used_model) {
+            notice("Invalid Gemini model name.")
+            return false
+        }
         let base = trim_trailing_slash(binding.base_url)
         let api_key = resolve_api_key(binding)
         let url = match binding.protocol {
@@ -1644,13 +1658,13 @@ priv fn spawn_subagent_direct(mut app: App, index: u64, spec: SubagentLaunch) ne
         let stage = temp_dir("/tmp")
         if stage.is_empty() {
             notice("Could not stage sub-agent API request.")
-            return
+            return false
         }
         let body_path = std.path.join(stage, "req.json")
         if !write_text_safe(body_path, body) {
             clean_stage(stage)
             notice("Could not write sub-agent API request.")
-            return
+            return false
         }
         let args: Vec<str> = [
             "curl", "-sS", "--max-time", effective_api_timeout(binding),
@@ -1667,10 +1681,11 @@ priv fn spawn_subagent_direct(mut app: App, index: u64, spec: SubagentLaunch) ne
         if !spawn(key, project.root, "log", move args) {
             clean_stage(stage)
             notice("Could not launch API sub-agent ($provider).")
-            return
+            return false
         }
         if !secret.is_empty() { let _ok = send_bytes(key, secret) }
         Desktop.end_input(std.bytes.of_str(key))
+        app.sub_dirs.insert(key.clone(), move stage)
     } else {
         let full_prompt = if !soul_block.is_empty() { "$soul_block$prompt" } else { prompt.clone() }
         let args: Vec<str> = match provider {
@@ -1691,7 +1706,7 @@ priv fn spawn_subagent_direct(mut app: App, index: u64, spec: SubagentLaunch) ne
         }
         if !spawn(key, project.root, "log", move args) {
             notice("Could not launch sub-agent ($provider).")
-            return
+            return false
         }
         Desktop.end_input(std.bytes.of_str(key))
     }
@@ -1708,16 +1723,17 @@ priv fn spawn_subagent_direct(mut app: App, index: u64, spec: SubagentLaunch) ne
         output: "",
         kind: if spec.agent_profile.is_empty() { "manual" } else { spec.agent_profile.clone() }
     })
+    true
 }
 
 priv fn spawn_subagent(mut app: App, index: u64, request: std.json.Cursor) needs { Desktop, std.sys.Env, std.sys.Fs } {
-    spawn_subagent_direct(mut app, index, SubagentLaunch {
+    if !spawn_subagent_direct(mut app, index, SubagentLaunch {
         role: property(request, "role"),
         provider: property(request, "provider"),
         model: property(request, "model"),
         prompt: property(request, "prompt"),
         agent_profile: property(request, "agent_profile")
-    })
+    }) { return }
     persist(app)
     render(mut app)
     notice("Sub-agent launched.")

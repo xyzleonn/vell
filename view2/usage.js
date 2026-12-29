@@ -148,7 +148,7 @@ const { openUsage, drawUsage, drawLiveCosts } = (() => {
       for (const part of bar.parts) {
         const n = sum(bar.rows.filter(r => r.agent === part.agent).map(r => r.input + r.output));
         const column = el("i", { className: part.agent });
-        column.style.height = 100 * n / peak + "%";
+        column.style.height = (peak ? 100 * n / peak : 0) + "%";
         day.append(column);
       }
       day.onmouseenter = day.onfocus = () => { axis.textContent = text; };
@@ -169,7 +169,7 @@ const { openUsage, drawUsage, drawLiveCosts } = (() => {
     $("model-usage").replaceChildren(title("Token share by model"), ...models.map(model => {
       const n = sum(model.values);
       const bar = el("div", { className: "bar" }, el("i", { className: model.agent }));
-      bar.firstChild.style.width = n / total * 100 + "%";
+      bar.firstChild.style.width = (total ? n / total * 100 : 0) + "%";
       return el("div", { className: "u-rank" }, el("div", { className: "u-split" },
         el("span", {}, modelName(model), el("small", { textContent: " · " + agentName(model.agent) })),
         el("strong", { textContent: number(n) }), el("small", { textContent: percent(n,total) })), bar);
@@ -293,7 +293,7 @@ const { openUsage, drawUsage, drawLiveCosts } = (() => {
     $("by-project").replaceChildren(title("Tokens by project"), ...[...projects].sort((a,b) => b[1].tokens - a[1].tokens).map(([path, project]) => {
       const bar = el("div", { className: "bar u-stack" }, ...[...project.agents].map(([agent, n]) => {
         const part = el("i", { className: agent });
-        part.style.width = n / total * 100 + "%";
+        part.style.width = (total ? n / total * 100 : 0) + "%";
         return part;
       }));
       return el("div", { className: "u-rank", title: path }, el("div", { className: "u-split" },

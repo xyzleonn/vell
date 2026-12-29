@@ -1234,10 +1234,14 @@ test "GitHub watcher parsers normalize remotes and deduplicate commits, PRs, and
     assert !push_alert.details.contains("1111111")
 
     let notifs = "[{\"id\":\"n1\",\"updated_at\":\"2026-12-27T12:00:00Z\",\"reason\":\"review_requested\",\"subject\":{\"title\":\"Fix parser\",\"type\":\"PullRequest\"},\"repository\":{\"full_name\":\"o/r\"}}]"
-    let first_notifs = parse_github_notifs_poll(mut cursor, notifs)
+    // Auto first-run seeds baseline without flooding; manual poll emits immediately and deduplicates repeats.
+    let first_notifs = parse_github_notifs_poll(mut cursor, notifs, true)
     assert first_notifs.len() == 1
     assert first_notifs[0].severity == "warn"
-    assert parse_github_notifs_poll(mut cursor, notifs).is_empty()
+    assert parse_github_notifs_poll(mut cursor, notifs, true).is_empty()
+    let fresh_cursor = AssistantCursorState {}
+    assert parse_github_notifs_poll(mut fresh_cursor, notifs, false).is_empty()
+    assert fresh_cursor.seen_notifs.len() == 1
 }
 
 test "local chat offers context and folder requests in plan mode, unattended tools omit them" {
@@ -1433,7 +1437,7 @@ test "fast mode, project look, notes and the context meter" {
     assert notes_args("opencode", "p", "/r").is_empty()
     app.saved.projects[0].stats.context_used = 180000
     app.saved.projects[0].stats.context_limit = 200000
-    let meter = context_meter(app.saved.projects[0])
+    let meter = context_meter(app.saved.projects[0], default_context_limit(app.saved.projects[0].provider))
     assert meter.pct == 90 && meter.level == "full" && meter.text == "180K of 200K"
     assert meter.rows.len() == 6
 }
@@ -2135,4 +2139,50 @@ test "Grok lists unique model IDs without account text or the default alias" {
     assert models.len() == 2
     assert models[0].id == "grok-4.7" && models[0].is_default
     assert models[1].id == "composer-2.5" && !models[1].is_default
+}
+
+test "audit regression: redaction, UTF-8 slicing, URL/model validation, Gemini explain, OpenAI usage, and negative scale" {
+    // 1. redact_keys must not append newline or false-positive on prose mentioning PRIVATE KEY----- without BEGIN header
+    let prose = "Look for PRIVATE KEY----- in logs"
+    assert redact_keys(prose) == prose
+    assert redact_keys("-----BEGIN RSA PRIVATE KEY-----\nsecret\n-----END RSA PRIVATE KEY-----").contains("[REDACTED]")
+
+    // 2. redact_prefix preserves surrounding multi-byte UTF-8 and redacts tokens
+    let mixed = "Grüß Gott ghp_1234567890abcdef1234 Ende"
+    assert redact_prefix(mixed, "ghp_") == "Grüß Gott [REDACTED] Ende"
+
+    // 3. IPv6 loopback allowed in safe_base_url, and Gemini model path segments validated
+    assert safe_base_url("http://[::1]:11434/v1")
+    assert !safe_base_url("http://user@[::1]:11434/v1")
+    assert safe_model_segment("gemini-2.5-flash_01")
+    assert !safe_model_segment("../evil?key=1")
+    assert !safe_model_segment("a/b")
+
+    // 4. Multi-byte UTF-8 safety in trim_option_label and schedule_interval
+    let long_utf8 = "Übung für äußerst ausführliche Vorschläge mit Umlauten und mehr"
+    let trimmed = trim_option_label(long_utf8)
+    assert trimmed.ends_with("…")
+    assert schedule_interval("every 10ä") == 0
+    assert schedule_interval("every 15m") == 900
+
+    // 5. Gemini plain-text diff explanation lines are accumulated
+    let run = Connection { explain_provider: "gemini" }
+    explanation_line(mut run, "First line")
+    explanation_line(mut run, "Second line")
+    assert run.explain_text == "First line\nSecond line"
+
+    // 6. OpenAI non-streaming usage extraction
+    let oai = api_reply_usage("openai", "{\"usage\":{\"prompt_tokens\":120,\"completion_tokens\":30,\"prompt_tokens_details\":{\"cached_tokens\":40}}}")
+    assert oai is .Some(u) && u.input == 120 && u.output == 30 && u.cached == 40
+
+    // 7. Negative CSS scale formatting & reduce_motion codegen
+    assert css_prop_frame("scale", -50) == "transform: scale(-0.50);"
+    let anim = build_animation(AnimationSpec { name: "pop", property: "scale", from_val: 0, to_val: 100 }, true)
+    assert anim.frames.len() == 1 && anim.frames[0] == 100
+    assert anim.blood_code.contains("[") && anim.blood_code.len() > 80
+
+    // 8. Sequence counter max suffix helper
+    assert max_seq_id(0, "auto-12", "auto-") == 12
+    assert max_seq_id(12, "auto-5", "auto-") == 12
+    assert max_seq_id(12, "other-99", "auto-") == 12
 }

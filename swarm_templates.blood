@@ -98,11 +98,14 @@ priv fn swarm_template_catalog(project_root: str) -> SwarmCatalog needs { std.sy
             prompt: "Act as Security & Diff Reviewer. Perform an adversarial review of recent changes for command injection, shell quoting bugs, path traversal, secret exposure, CSP violations, and permission-mode bypasses. Return severity-ranked findings."
         }
     ]
+    let home = std.sys.Env.var("HOME").unwrap_or("")
+    let install = std.sys.Env.var("BLOODLINE_HOME").unwrap_or("")
+    let skill_dirs = local_skill_roots(project_root, home, install)
     let templates: Vec<SwarmTemplate> = []
     for item in raw {
         let installed: Vec<str> = []
         for s in item.skills {
-            if !skill_file_for(project_root, s).is_empty() {
+            if !skill_doc_in(skill_dirs, s).is_empty() {
                 installed.push(s.clone())
             }
         }

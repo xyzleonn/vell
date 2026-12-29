@@ -52,10 +52,14 @@ function branchTree(item) {
   return el("nav", { className: "branch-tree", ariaLabel: "Conversation tree" },
     el("strong", { textContent: "Conversation tree" }), el("ul", {}, row(root)));
 }
+let timelineKey = "";
 function drawTimeline() {
   const item = chat();
   if (!item) return;
   const box = $("timeline"), key = idOf(item);
+  const nextKey = JSON.stringify([key, model.prefs.show_thinking, item.branched_from, item.timeline, item.reviews.map(r => [r.id, r.files.length]), item.messages.length, item.messages.at(-1)?.text?.length, model.projects.map(p => [idOf(p), p.branch_source, nameOf(p)])]);
+  if (timelineKey === nextKey) return;
+  timelineKey = nextKey;
   const expanded = new Set([...box.querySelectorAll("details[open]")].map(node => node.dataset.turn));
   const rows = [el("h2", { textContent: "Agent timeline" })];
   const tree = branchTree(item);
@@ -96,9 +100,13 @@ function drawTimeline() {
   box.replaceChildren(...rows);
 }
 
+let recoveryKey = "";
 function drawRecovery(item) {
   const box = $("recovery");
   const paused = item.queue_paused && item.queued.length;
+  const nextKey = JSON.stringify([idOf(item), item.recovery || "", paused ? item.queued.length : 0]);
+  if (recoveryKey === nextKey) return;
+  recoveryKey = nextKey;
   box.hidden = !item.recovery && !paused;
   if (box.hidden) return;
   const rows = [];
@@ -283,14 +291,16 @@ $("qa-auto").onchange = event => {
 };
 $("qa-run").onclick = () => runChecks(chat());
 $("qa-stop").onclick = () => act("qaStop");
-function openReview() {
-  const item = chat(), home = homeOf(item), state = checkState(item);
-  $("qa-command").value = state.command;
-  $("qa-auto").checked = state.auto;
-  $("qa-root").textContent = item.root;
-  showCheckResult();
+let reviewTreesKey = "";
+function syncReviewTrees() {
+  const item = chat();
+  if (!item) return;
+  const home = homeOf(item);
   const trees = new Map();
   for (const p of model.projects) if (p.parent === idOf(home) && p.root !== home.root) trees.set(p.root, p);
+  const nextKey = JSON.stringify([idOf(home), [...trees.values()].map(p => [idOf(p), p.root, nameOf(p)])]);
+  if (reviewTreesKey === nextKey) return;
+  reviewTreesKey = nextKey;
   $("merge-target").textContent = "Target checkout · " + home.root;
   $("merge-list").replaceChildren(...Array.from(trees.values(), p => {
     const source = idOf(p);
@@ -303,6 +313,15 @@ function openReview() {
       }}), result);
   }));
   if (!trees.size) $("merge-list").textContent = "No other open worktrees for this project.";
+}
+function openReview() {
+  const item = chat(), state = checkState(item);
+  $("qa-command").value = state.command;
+  $("qa-auto").checked = state.auto;
+  $("qa-root").textContent = item.root;
+  showCheckResult();
+  reviewTreesKey = "";
+  syncReviewTrees();
 }
 function showReview(source, review) {
   const result = [...$("merge-list").children].map(row => row.querySelector(".merge-result")).find(node => node?.dataset.source === source);
@@ -336,7 +355,7 @@ function showSSHStatus(state, text) {
       $("file-result").textContent = "Connection lost. Reopen to check the remote copy.";
       $("file-save").disabled = !dirtyFile();
     }
-    for (const { term, node } of shells.values()) { term.dispose(); node.remove(); }
+    for (const { term, node, ro } of shells.values()) { ro?.disconnect(); term.dispose(); node.remove(); }
     shells.clear();
   }
   $("ssh-message").textContent = state === "connecting" ? "Connecting to " + text + "…" : text;
@@ -347,49 +366,65 @@ $("ssh-status").oncancel = event => event.preventDefault();
 $("ssh-retry").onclick = () => send("sshReconnect");
 $("ssh-close").onclick = () => send("quit");
 
-let editor = null;
+let editor = null, leavingFile = false;
 function clearFileImage() {
   $("file-image").replaceChildren();
   $("file-image").hidden = true;
   $("file-body").hidden = false;
 }
-function openWorkspaceFiles(path = "", line = 0) {
+function openWorkspaceFiles(path = "", line = 0, targetKey = "") {
   clearFileImage();
-  editor = { key: model.selected, path: "", expected: "", pending: false, jump: line };
-  $("file-path").textContent = chat().root;
+  const key = targetKey || model.selected;
+  const item = model.projects.find(p => idOf(p) === key) || chat();
+  if (!item) return;
+  editor = { key: idOf(item), path: "", expected: "", pending: false, jump: line };
+  $("file-path").textContent = item.root;
   $("file-filter").value = $("file-body").value = $("file-result").textContent = "";
   $("file-body").disabled = $("file-save").disabled = true;
   $("file-list").replaceChildren();
   $("workspace-files").showModal();
   $("file-filter").focus();
-  act("files");
+  send("files", { chat: editor.key });
   if (path) {
     editor.path = path;
     editor.pending = true;
     $("file-path").textContent = path;
-    act("workspaceRead", { path, preview: true });
+    send("workspaceRead", { chat: editor.key, path, preview: true });
   }
 }
 function dirtyFile() {
-  return editor && !$("file-body").disabled && $("file-body").value !== editor.expected.replace(/\r\n?/g, "\n");
+  return Boolean(editor) && !$("file-body").disabled && $("file-body").value !== editor.expected.replace(/\r\n?/g, "\n");
 }
-async function leaveFile() {
-  if (editor.pending) return false;
-  return !dirtyFile() || await ask({ title: "Discard unsaved changes?", text: editor.path, action: "Discard", danger: true });
+async function leaveFile(allowPendingClose = false) {
+  if (!editor) return true;
+  if (leavingFile) return false;
+  if (editor.pending && !allowPendingClose) return false;
+  if (!dirtyFile()) return true;
+  leavingFile = true;
+  try {
+    return Boolean(await ask({ title: "Discard unsaved changes?", text: editor?.path || "", action: "Discard", danger: true }));
+  } finally {
+    leavingFile = false;
+  }
 }
 $("file-close").onclick = async () => {
-  if (await leaveFile()) { $("workspace-files").close(); clearFileImage(); editor = null; }
+  if (await leaveFile(true)) { $("workspace-files").close(); clearFileImage(); editor = null; }
 };
 $("workspace-files").oncancel = event => { event.preventDefault(); $("file-close").click(); };
 // The engine filters, because it only sends the first part of a long list.
+let fileFilterTimer = 0;
 $("file-filter").oninput = () => {
-  const query = $("file-filter").value.trim();
-  if (query) act("filterFiles", { data: query });
-  else act("files");
+  clearTimeout(fileFilterTimer);
+  fileFilterTimer = setTimeout(() => {
+    if (!editor) return;
+    const query = $("file-filter").value.trim();
+    if (query) send("filterFiles", { chat: editor.key, data: query });
+    else send("files", { chat: editor.key });
+  }, 150);
 };
 function drawWorkspaceFiles(paths) {
   $("file-list").replaceChildren(...paths.map(path => el("button", { textContent: path, onclick: async () => {
-    if (!await leaveFile()) return;
+    if (!await leaveFile() || !editor) return;
     clearFileImage();
     editor.path = path;
     editor.pending = true;

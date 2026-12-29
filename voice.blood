@@ -8,6 +8,10 @@ priv fn voice_txt_path(app: App) -> str {
     std.path.join(app.state_root, "voice-input.wav.txt")
 }
 
+priv fn voice_py_txt_path(app: App) -> str {
+    std.path.join(app.state_root, "voice-input.txt")
+}
+
 /// True for a symlink to a program too.
 priv fn installed(path: str) -> bool needs { std.sys.Fs } {
     std.sys.Fs.exists(path) ?? false
@@ -55,43 +59,27 @@ priv fn voice_whisper_model() -> str needs { Desktop, std.sys.Env } {
 
 priv fn voice_stt_command(wav: str, out_dir: str) -> Option<Vec<str>> needs { Desktop, std.sys.Env, std.sys.Fs } {
     let model_path = voice_whisper_model()
-    let w_cli = resolve_tool("whisper-cli")
-    if kind(w_cli) == 2 || installed("/usr/bin/whisper-cli") {
-        let bin = if kind(w_cli) == 2 { w_cli } else { "/usr/bin/whisper-cli" }
-        let args: Vec<str> = [bin]
-        if !model_path.is_empty() {
-            args.push("-m")
-            args.push(model_path.clone())
+    for tool in ["whisper-cli", "whisper-cpp"] {
+        let found = resolve_tool(tool)
+        let sys_bin = "/usr/bin/$tool"
+        if kind(found) == 2 || installed(sys_bin) {
+            let bin = if kind(found) == 2 { found } else { sys_bin }
+            let args: Vec<str> = [bin]
+            if !model_path.is_empty() {
+                args.push("-m")
+                args.push(model_path.clone())
+            }
+            // A model that knows more than English may find the language itself.
+            if !model_path.is_empty() && !model_path.ends_with(".en.bin") {
+                args.push("-l")
+                args.push("auto")
+            }
+            args.push("-f")
+            args.push(wav.clone())
+            args.push("-nt")
+            args.push("-otxt")
+            return .Some(args)
         }
-        // A model that knows more than English may find the language itself.
-        if !model_path.is_empty() && !model_path.ends_with(".en.bin") {
-            args.push("-l")
-            args.push("auto")
-        }
-        args.push("-f")
-        args.push(wav.clone())
-        args.push("-nt")
-        args.push("-otxt")
-        return .Some(args)
-    }
-    let w_cpp = resolve_tool("whisper-cpp")
-    if kind(w_cpp) == 2 || installed("/usr/bin/whisper-cpp") {
-        let bin = if kind(w_cpp) == 2 { w_cpp } else { "/usr/bin/whisper-cpp" }
-        let args: Vec<str> = [bin]
-        if !model_path.is_empty() {
-            args.push("-m")
-            args.push(model_path.clone())
-        }
-        // A model that knows more than English may find the language itself.
-        if !model_path.is_empty() && !model_path.ends_with(".en.bin") {
-            args.push("-l")
-            args.push("auto")
-        }
-        args.push("-f")
-        args.push(wav.clone())
-        args.push("-nt")
-        args.push("-otxt")
-        return .Some(args)
     }
     let w_py = resolve_tool("whisper")
     if kind(w_py) == 2 || installed("/usr/bin/whisper") {
@@ -111,23 +99,24 @@ priv fn voice_remove(path: str) -> bool needs { Desktop, std.sys.Fs } {
 
 priv fn voice_read_transcript(path: str) -> str needs { Desktop, std.sys.Fs } {
     if kind(path) != 2 { return "" }
-    try { std.sys.Fs.read_text(path)?.trim() } catch {
-        std.sys.IoError { .. } => app_empty_str()
-        std.Malformed { .. } => app_empty_str()
-    }
+    read_text_or_empty(path).trim()
 }
-
-priv fn app_empty_str() -> str { "" }
 
 priv fn start_voice(mut app: App) needs { Desktop, std.sys.Env, std.sys.Fs } {
     if app.voice_recording {
         stop_voice(mut app)
         return
     }
+    if app.voice_pending_stt {
+        notice("Still transcribing the previous recording.")
+        return
+    }
     let wav = voice_wav_path(app)
     let txt = voice_txt_path(app)
+    let py_txt = voice_py_txt_path(app)
     let _rw = voice_remove(wav)
     let _rt = voice_remove(txt)
+    let _rp = voice_remove(py_txt)
     let .Some(args) = voice_recorder_command(wav) else {
         emit("voiceState", "", "idle")
         notice("No Linux audio recorder found (pw-record, arecord, or parecord).")
@@ -135,14 +124,7 @@ priv fn start_voice(mut app: App) needs { Desktop, std.sys.Env, std.sys.Fs } {
     }
     app.voice_buffer = ""
     app.voice_pending_stt = false
-    let spec = ProcessSpec {
-        key: "voice:rec",
-        cwd: app.state_root.clone(),
-        mode: "log",
-        args: args
-    }
-    let started = Desktop.start(std.bytes.of_str(std.json.encode(spec)))
-    if started == 0 {
+    if !spawn("voice:rec", app.state_root, "log", move args) {
         app.voice_recording = false
         emit("voiceState", "", "idle")
         notice("Could not start microphone recorder.")
@@ -193,16 +175,11 @@ priv fn voice_event(mut app: App, target: str, op: str, data: str) needs { Deskt
                 return
             }
             app.voice_buffer = ""
-            let spec = ProcessSpec {
-                key: "voice:stt",
-                cwd: app.state_root.clone(),
-                mode: "line",
-                args: stt_args
-            }
-            let ok = Desktop.start(std.bytes.of_str(std.json.encode(spec)))
-            if ok == 0 {
+            if !spawn("voice:stt", app.state_root, "lines", move stt_args) {
                 emit("voiceState", "", "idle")
                 notice("Could not start local speech-to-text engine.")
+            } else {
+                app.voice_pending_stt = true
             }
         }
         return
@@ -216,8 +193,11 @@ priv fn voice_event(mut app: App, target: str, op: str, data: str) needs { Deskt
             return
         }
         if op == "childExit" {
+            app.voice_pending_stt = false
             let txt_path = voice_txt_path(app)
+            let py_txt_path = voice_py_txt_path(app)
             let from_file = voice_read_transcript(txt_path)
+            if from_file.is_empty() { from_file = voice_read_transcript(py_txt_path) }
             let transcript = if !from_file.is_empty() { from_file } else { app.voice_buffer.trim() }
             app.voice_buffer = ""
             emit("voiceState", "", "idle")
@@ -229,6 +209,7 @@ priv fn voice_event(mut app: App, target: str, op: str, data: str) needs { Deskt
             }
             let _rw = voice_remove(voice_wav_path(app))
             let _rt = voice_remove(txt_path)
+            let _rp = voice_remove(py_txt_path)
         }
     }
 }

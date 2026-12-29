@@ -119,22 +119,22 @@
       <aside id="rpanel" aria-label="Side panel" hidden>
         <div id="panel-bar">
         <div id="ptabs" role="tablist" aria-label="Side panel">
-          <button type="button" role="tab" data-panel="diff">Changes</button>
-          <button type="button" role="tab" data-panel="term">Terminal</button>
-          <button type="button" role="tab" data-panel="browser">Browser</button>
-          <button type="button" role="tab" data-panel="ctx">Context</button>
-          <button type="button" role="tab" data-panel="notes">Notes</button>
-          <button type="button" role="tab" data-panel="board">Tasks</button>
-          <button type="button" role="tab" data-panel="split-chat">Split</button>
-          <button type="button" role="tab" data-panel="inbox">Approvals</button>
-          <button type="button" role="tab" data-panel="timeline">Timeline</button>
-          <button type="button" role="tab" data-panel="review">Review &amp; QA</button>
-          <button type="button" role="tab" data-panel="points">Checkpoints</button>
+          <button type="button" role="tab" data-panel="diff" aria-controls="diff">Changes</button>
+          <button type="button" role="tab" data-panel="term" aria-controls="term">Terminal</button>
+          <button type="button" role="tab" data-panel="browser" aria-controls="browser">Browser</button>
+          <button type="button" role="tab" data-panel="ctx" aria-controls="ctx">Context</button>
+          <button type="button" role="tab" data-panel="notes" aria-controls="notes">Notes</button>
+          <button type="button" role="tab" data-panel="board" aria-controls="board">Tasks</button>
+          <button type="button" role="tab" data-panel="split-chat" aria-controls="split-chat">Split</button>
+          <button type="button" role="tab" data-panel="inbox" aria-controls="inbox">Approvals</button>
+          <button type="button" role="tab" data-panel="timeline" aria-controls="timeline">Timeline</button>
+          <button type="button" role="tab" data-panel="review" aria-controls="review">Review &amp; QA</button>
+          <button type="button" role="tab" data-panel="points" aria-controls="points">Checkpoints</button>
         </div>
           <button type="button" id="panel-list" class="only" data-icon="down" aria-label="All panels" aria-haspopup="listbox" aria-expanded="false" title="All panels"></button>
           <button type="button" id="panel-close" class="only" data-icon="close" aria-label="Close panel" title="Close panel"></button>
         </div>
-      <section id="diff" aria-label="Changes" hidden>
+      <section id="diff" role="tabpanel" aria-label="Changes" hidden>
         <header>
           <select id="scope" aria-label="Which changes">
             <option value="uncommitted">Uncommitted</option>
@@ -159,7 +159,7 @@
           <button id="web-pick" data-icon="inspect" title="Click a page element to add it to your message">Point at it</button>
           <button id="base-shot" data-icon="camera" title="Save this viewport as a baseline">Baseline</button>
           <button id="compare-shot" data-icon="compare" disabled>Compare</button>
-          <button id="web-marks" data-icon="bookmark" aria-haspopup="menu">Bookmarks</button>
+          <button id="web-marks" data-icon="bookmark" aria-haspopup="menu" aria-expanded="false">Bookmarks</button>
         </div>
         <form id="address"><button type="button" id="web-back" class="only" aria-label="Back" title="Back"></button><button type="button" id="web-forward" class="only" aria-label="Forward" title="Forward"></button><button type="button" id="web-reload" class="only" aria-label="Reload" title="Reload"></button><input id="url" aria-label="Address" placeholder="Address or search" spellcheck="false" autocomplete="off"><button type="submit" class="outline">Go</button></form>
         <form id="serve"><input id="serve-command" aria-label="Command that starts the server" placeholder="Start command, e.g. npm run dev" spellcheck="false" autocomplete="off"><button type="submit" class="outline" id="serve-go">Run</button></form>
@@ -200,8 +200,8 @@
       </aside>
     </div>
   </main>
-  <div id="notice" role="status" aria-live="polite" hidden></div>
-  <dialog id="found-window" aria-label="Search chats, commands, code, notes and more">
+  <div id="notice" popover="manual" role="status" aria-live="polite" hidden></div>
+  <dialog id="found-window" closedby="any" aria-label="Search chats, commands, code, notes and more">
     <header data-icon="search">
       <input id="find" role="combobox" aria-expanded="true" aria-controls="found" aria-autocomplete="list" aria-label="Search chats, commands, code, notes and more" placeholder="Search chats, commands, code, notes and more" autocomplete="off" spellcheck="false" autofocus>
       <button type="button" class="only" data-icon="close" data-close aria-label="Close search"></button>
@@ -209,8 +209,8 @@
     <div id="found" role="listbox" aria-label="Results"></div>
     <p aria-hidden="true"><kbd>↑ ↓</kbd> Move <kbd>Enter</kbd> Open <kbd>Esc</kbd> Close</p>
   </dialog>
-  <dialog id="palette" aria-label="Commands">
-    <input id="palette-input" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" aria-label="Search chats and commands" placeholder="Search chats and commands" autocomplete="off" spellcheck="false">
+  <dialog id="palette" closedby="any" aria-label="Earlier sessions">
+    <input id="palette-input" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" aria-label="Search earlier sessions" placeholder="Search earlier sessions" autocomplete="off" spellcheck="false">
     <div id="palette-list" role="listbox" aria-label="Results"></div>
   </dialog>
   <dialog id="ssh-status" class="sheet" aria-labelledby="ssh-heading">
@@ -228,7 +228,7 @@
     <textarea id="file-body" spellcheck="false" disabled></textarea>
     <div class="row"><span id="file-result" role="status"></span><button class="primary" id="file-save" disabled>Save</button></div>
   </dialog>
-  <dialog id="usage" aria-labelledby="usage-title">
+  <dialog id="usage" closedby="any" aria-labelledby="usage-title">
     <header>
       <h2 id="usage-title">Usage</h2>
       <div id="period" role="group" aria-label="Period"><button type="button" data-days="7">7 days</button><button type="button" data-days="30">30 days</button></div>
@@ -247,45 +247,45 @@
     </div>
     <div class="foot"><p id="usage-source"></p><button type="button" id="usage-export" class="outline" title="Save the daily counts to Downloads">Export CSV</button></div>
   </dialog>
-  <dialog id="issues" class="sheet" aria-labelledby="issues-title">
+  <dialog id="issues" class="sheet" closedby="any" aria-labelledby="issues-title">
     <header><h2 id="issues-title">Issues</h2><button type="button" id="issues-new" class="outline">New issue</button><button type="button" class="only" data-icon="close" data-close aria-label="Close issues"></button></header>
     <form id="issue-form" hidden><input name="title" aria-label="Title" placeholder="Title" maxlength="200" required autocomplete="off"><textarea name="body" aria-label="Description" placeholder="What is wrong, or what should be there?" rows="4" maxlength="20000"></textarea><div class="row"><button type="button" id="issue-cancel">Cancel</button><button type="submit" class="primary">Create on GitHub</button></div></form>
     <div id="issue-list" class="rows"></div>
   </dialog>
-  <dialog id="github" class="sheet" aria-labelledby="github-title">
+  <dialog id="github" class="sheet" closedby="any" aria-labelledby="github-title">
     <header><h2 id="github-title">Import from GitHub</h2><button type="button" id="repo-refresh" class="outline">Refresh</button><button type="button" class="only" data-icon="close" data-close aria-label="Close GitHub import"></button></header>
     <input id="repo-find" type="search" aria-label="Find a repository" placeholder="Find a repository" autocomplete="off">
     <div class="repo-status"><p id="repo-note" class="none" aria-live="polite"></p><button type="button" id="repo-cancel" class="outline" hidden>Cancel clone</button></div>
     <div id="repo-list" class="rows"></div>
   </dialog>
-  <dialog id="pulls" class="sheet" aria-labelledby="pulls-title">
+  <dialog id="pulls" class="sheet" closedby="any" aria-labelledby="pulls-title">
     <header><h2 id="pulls-title">Pull requests</h2><button type="button" id="pull-new" class="outline">Open one from this branch</button><button type="button" class="only" data-icon="close" data-close aria-label="Close pull requests"></button></header>
     <div id="pull-list" class="rows"></div>
   </dialog>
-  <dialog id="skills" class="sheet" aria-labelledby="skills-title">
+  <dialog id="skills" class="sheet" closedby="any" aria-labelledby="skills-title">
     <header><h2 id="skills-title">Skills</h2><button type="button" id="skills-hidden" class="outline" aria-pressed="false">Hidden</button><button type="button" id="skills-again" class="outline">Refresh</button><button type="button" class="only" data-icon="close" data-close aria-label="Close skills"></button></header>
     <input id="skills-find" aria-label="Search skills" placeholder="Search skills and commands" autocomplete="off" spellcheck="false">
     <div id="skill-rows" class="rows"></div>
   </dialog>
-  <dialog id="words" class="sheet" aria-labelledby="words-title">
+  <dialog id="words" class="sheet" closedby="any" aria-labelledby="words-title">
     <header><h2 id="words-title">Dictionary</h2><label class="check"><input type="checkbox" id="words-on"> Use it</label><button type="button" class="only" data-icon="close" data-close aria-label="Close dictionary"></button></header>
     <p class="foot">Words in your messages are explained to the agent. If you use one nobody knows, it asks and writes it down here.</p>
     <form id="word-form"><input name="say" aria-label="Word or phrase" placeholder="Word or phrase" maxlength="80" required autocomplete="off"><input name="means" aria-label="Meaning" placeholder="What you mean by it" maxlength="300" required autocomplete="off"><button type="submit" class="outline">Add</button></form>
     <input id="words-find" aria-label="Search the dictionary" placeholder="Search" autocomplete="off" spellcheck="false">
     <div id="word-rows" class="rows"></div>
   </dialog>
-  <dialog id="tasklist" class="sheet" aria-labelledby="tasklist-title">
+  <dialog id="tasklist" class="sheet" closedby="any" aria-labelledby="tasklist-title">
     <header><h2 id="tasklist-title">Start as chats</h2><button type="button" class="only" data-icon="close" data-close aria-label="Close"></button></header>
     <label class="check"><input id="task-isolate" type="checkbox"> Use a separate Git worktree for each task</label>
     <p class="foot" id="task-location"></p>
     <div id="task-rows" class="rows"></div>
     <div class="row"><button type="button" class="outline" data-close>Cancel</button><button type="button" id="task-go" class="primary">Start</button></div>
   </dialog>
-  <dialog id="recap" class="sheet" aria-labelledby="recap-title">
+  <dialog id="recap" class="sheet" closedby="any" aria-labelledby="recap-title">
     <header><h2 id="recap-title">While you were away</h2><button type="button" class="only" data-icon="close" data-close aria-label="Close recap"></button></header>
     <div id="recap-rows" class="rows"></div>
   </dialog>
-  <dialog id="look" class="sheet" aria-labelledby="look-title">
+  <dialog id="look" class="sheet" closedby="any" aria-labelledby="look-title">
     <form method="dialog"><header><span id="look-now"></span><h2 id="look-title">Edit project</h2><button type="button" class="only" data-icon="close" data-close aria-label="Close"></button></header>
       <input id="look-name" aria-label="Name" maxlength="60" autocomplete="off">
       <div id="look-tints" role="radiogroup" aria-label="Color"></div>
@@ -293,45 +293,45 @@
       <label id="look-design-row">Design <select id="look-design" aria-label="Design"></select></label>
       <div class="row"><button type="button" class="outline" data-close>Cancel</button><button type="submit" class="primary">Save</button></div></form>
   </dialog>
-  <dialog id="branch-dialog" class="sheet" aria-labelledby="branch-title">
+  <dialog id="branch-dialog" class="sheet" closedby="any" aria-labelledby="branch-title">
     <header><h2 id="branch-title">Branch conversation</h2><button class="only" data-icon="close" data-close aria-label="Close"></button></header>
     <p id="branch-message"></p>
     <p class="foot">Copy the conversation through this message into a fresh session. The agent gets recent conversation context. Files stay at their current versions.</p>
     <label class="check"><input type="checkbox" id="branch-isolate"> Start in a new Git worktree at HEAD, excluding uncommitted edits</label>
     <div class="row"><button id="branch-go" class="primary">Create branch chat</button></div>
   </dialog>
-  <dialog id="project-memory" class="sheet" aria-labelledby="memory-title">
+  <dialog id="project-memory" class="sheet" closedby="any" aria-labelledby="memory-title">
     <header><h2 id="memory-title">Project memory</h2><button class="only" data-icon="close" data-close aria-label="Close"></button></header>
     <p class="foot" id="memory-note"></p>
     <textarea id="memory-text" rows="12" aria-label="Project memory" placeholder="Architecture decisions, conventions, known issues…"></textarea>
     <div class="row"><button id="memory-save" class="primary">Save memory</button></div>
   </dialog>
-  <dialog id="handoff" class="sheet" aria-labelledby="handoff-title">
+  <dialog id="handoff" class="sheet" closedby="any" aria-labelledby="handoff-title">
     <header><h2 id="handoff-title">Hand off to another agent</h2><button class="only" data-icon="close" data-close aria-label="Close"></button></header>
     <p id="handoff-from"></p>
     <p class="foot">Choose the next agent. Review recent messages, decisions and changed file names in a new draft before sending. Both chats use the same checkout.</p>
     <div id="handoff-targets"></div>
   </dialog>
-  <dialog id="prompts" class="sheet" aria-labelledby="prompts-title">
+  <dialog id="prompts" class="sheet" closedby="any" aria-labelledby="prompts-title">
     <header><h2 id="prompts-title">Prompt templates</h2><button class="only" data-icon="close" data-close aria-label="Close"></button></header>
     <div id="prompt-list"></div>
     <input id="prompt-name" placeholder="Template name" aria-label="Template name" maxlength="64">
     <textarea id="prompt-body" rows="7" placeholder="Reusable instructions" aria-label="Template text"></textarea>
     <div class="row"><button id="prompt-delete">Delete</button><button id="prompt-save" class="outline">Save to project</button><button id="prompt-use" class="primary">Insert in chat</button></div>
   </dialog>
-  <dialog id="visual-review" class="sheet" aria-labelledby="visual-title">
+  <dialog id="visual-review" class="sheet" closedby="any" aria-labelledby="visual-title">
     <header><h2 id="visual-title">Visual comparison</h2><button class="only" data-icon="close" data-close aria-label="Close"></button></header>
     <p id="visual-result" role="status"></p>
     <div id="visual-tabs" class="row"><button>Baseline</button><button>Current</button><button>Differences</button></div>
     <div id="visual-images" class="rows"></div>
   </dialog>
-  <dialog id="chapters" class="sheet" aria-labelledby="chapters-title">
+  <dialog id="chapters" class="sheet" closedby="any" aria-labelledby="chapters-title">
     <header><h2 id="chapters-title">Chat chapters</h2><button class="only" data-icon="close" data-close aria-label="Close chapters"></button></header>
     <input id="chapter-find" aria-label="Find a chapter or message" placeholder="Search chapters and your messages" autocomplete="off">
     <label class="check"><input type="checkbox" id="chapter-all"> Show all my messages</label>
     <div id="chapter-rows" class="rows"></div>
   </dialog>
-  <dialog id="settings" aria-labelledby="settings-title">
+  <dialog id="settings" closedby="any" aria-labelledby="settings-title">
     <nav>
       <h2 id="settings-title">Settings</h2>
       <input id="settings-find" type="search" aria-label="Find a setting" placeholder="Find a setting" autocomplete="off">

@@ -81,7 +81,7 @@ static void ssh_picker(void) {
     }
     gtk_widget_destroy(dialog);
     if (!host) return;
-    const char *exe = "/proc/self/exe", *assets = view_directory;
+    const char *exe = "/proc/self/exe", *assets = assets_directory ? assets_directory : view_directory;
 #endif
     g_strstrip(host); g_strstrip(port);
     if (!*host || *host=='-' || strspn(host,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.:@") != strlen(host)

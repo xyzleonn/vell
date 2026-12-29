@@ -473,8 +473,7 @@ priv fn csv_field(value: str) -> str {
 }
 
 priv fn usage_csv(rows: Vec<UsageRow>, first: i64, last: i64) -> str {
-    let out = ["date,agent,model,project,new_input,cached_input,output"]
-    let lines: Vec<str> = []
+    let text = "date,agent,model,project,new_input,cached_input,output"
     for day in first..last + 1 {
         let date = std.time.utc(std.time.Timestamp { ns: day * 86400000000000 }).date
         let month = date.month.to_u64()
@@ -483,12 +482,11 @@ priv fn usage_csv(rows: Vec<UsageRow>, first: i64, last: i64) -> str {
         for row in rows {
             if row.day != day { continue }
             let cached = std.num.min(row.cached, row.input)
-            lines.push("$stamp,${csv_field(row.agent)},${csv_field(row.model)},${csv_field(row.project)},${row.input - cached},$cached,${row.output}")
+            text.push("\n$stamp,${csv_field(row.agent)},${csv_field(row.model)},${csv_field(row.project)},${row.input - cached},$cached,${row.output}")
         }
     }
-    let text = out[0].clone()
-    for line in lines { text = "$text\n$line" }
-    "$text\n"
+    text.push("\n")
+    move text
 }
 
 /// Writes the shown period to Downloads, never over an existing file.
@@ -549,9 +547,9 @@ priv struct ContextMeter {
     rows: Vec<UsageFigure> = []
 }
 
-priv fn context_meter(project: Project) -> ContextMeter {
+priv fn context_meter(project: Project, fallback_limit: u64) -> ContextMeter {
     let stats = project.stats
-    let limit = if stats.context_limit > 0 { stats.context_limit } else { default_context_limit(project.provider) }
+    let limit = if stats.context_limit > 0 { stats.context_limit } else { fallback_limit }
     let used = std.num.min(stats.context_used, limit)
     let pct = percent_of(used, limit)
     ContextMeter {

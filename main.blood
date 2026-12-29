@@ -139,8 +139,7 @@ priv fn dispatch(mut app: App, request: std.json.Cursor) needs {
                 "skillFile" => import_local(mut app, data, false)
                 "skillFolder" => import_local(mut app, data, true)
                 "pluginFolder" => import_local_plugin(mut app, data)
-                "soulFile" => import_agent_from_path(mut app, data, false)
-                "soulFolder" => import_agent_from_path(mut app, data, true)
+                "soulFile" | "soulFolder" => import_agent_from_path(mut app, data)
                 _ => {}
             }
         }
@@ -149,7 +148,7 @@ priv fn dispatch(mut app: App, request: std.json.Cursor) needs {
         "agentDelete" => delete_agent_profile(mut app, key)
         "agentDuplicate" => duplicate_agent_profile(mut app, key)
         "agentGenerate" => start_ai_agent_creator(mut app, request)
-        "agentImportPath" => import_agent_from_path(mut app, data, false)
+        "agentImportPath" => import_agent_from_path(mut app, data)
         "agentGlobalSave" => save_global_agent_docs(mut app, request)
         "assistantSave" => save_assistant_config(mut app, request)
         "assistantPollNow" => assistant_poll_now(mut app, data, request.u64_or("epoch", 0) ?? 0, true)
@@ -440,12 +439,15 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
             return
         }
         "swarmTemplates" => {
-            let catalog = swarm_template_catalog(selected_dir(app))
-            emit("swarmTemplates", app.saved.selected, std.json.encode(catalog))
+            let root = app.saved.projects[index].root.clone()
+            let cid = chat_id(app.saved.projects[index])
+            let catalog = swarm_template_catalog(root)
+            emit("swarmTemplates", cid, std.json.encode(catalog))
             return
         }
         "swarmLaunch" => {
-            let catalog = swarm_template_catalog(selected_dir(app))
+            let root = app.saved.projects[index].root.clone()
+            let catalog = swarm_template_catalog(root)
             let tpl_id = property(request, "template")
             let squad_id = property(request, "squad")
             let task = property(request, "task")
@@ -456,19 +458,20 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
                     for tid in squad.template_ids {
                         if find_swarm_template(catalog, tid) is .Some(tpl) {
                             let use_prov = if !chosen_provider.is_empty() { chosen_provider.clone() } else { tpl.provider.clone() }
-                            let prompt = build_swarm_prompt(selected_dir(app), tpl, task)
-                            spawn_subagent_direct(mut app, index, SubagentLaunch {
+                            let prompt = build_swarm_prompt(root, tpl, task)
+                            if spawn_subagent_direct(mut app, index, SubagentLaunch {
                                 role: tpl.role.clone(),
                                 provider: use_prov,
                                 model: "",
                                 prompt: prompt
-                            })
-                            count = count + 1
+                            }) { count = count + 1 }
                         }
                     }
-                    persist(app)
-                    render(mut app)
-                    notice("Launched ${squad.label} ($count agents).")
+                    if count > 0 {
+                        persist(app)
+                        render(mut app)
+                        notice("Launched ${squad.label} ($count agents).")
+                    }
                 } else {
                     notice("Unknown swarm squad.")
                 }
@@ -476,16 +479,17 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
             }
             if find_swarm_template(catalog, tpl_id) is .Some(tpl) {
                 let use_prov = if !chosen_provider.is_empty() { chosen_provider } else { tpl.provider.clone() }
-                let prompt = build_swarm_prompt(selected_dir(app), tpl, task)
-                spawn_subagent_direct(mut app, index, SubagentLaunch {
+                let prompt = build_swarm_prompt(root, tpl, task)
+                if spawn_subagent_direct(mut app, index, SubagentLaunch {
                     role: tpl.role.clone(),
                     provider: use_prov,
                     model: "",
                     prompt: prompt
-                })
-                persist(app)
-                render(mut app)
-                notice("Launched ${tpl.role} sub-agent.")
+                }) {
+                    persist(app)
+                    render(mut app)
+                    notice("Launched ${tpl.role} sub-agent.")
+                }
             } else {
                 notice("Unknown swarm template.")
             }
@@ -566,9 +570,10 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
             if data.trim().len() < 2 || data.len() > 256 { return }
             let item = app.saved.projects[index]
             let root = item.root.clone()
-            let paths = paths_for(root)
+            list_files(mut app, root)
+            let paths = app.cached_files.clone()
             let hits = search_project(root, paths, data, 12)
-            let files = filter_files(paths, data, 6)
+            let files = filter_files(app.cached_files, data, 6)
             let notes = read_text_or_empty(notes_path(app.state_root, owner_id(item)))
             let rows: Vec<SearchHit> = []
             search_in_text("Notes", notes, data, 4, mut rows)
@@ -719,7 +724,7 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
         }
         "gitCommit" => {
             let msg = property(request, "message")
-            if git_commit_all(selected_dir(app), msg) {
+            if git_commit_all(app.saved.projects[index].root, msg) {
                 let _ok = load_git_changes(mut app.saved.projects[index], "uncommitted")
                 request_git_badge(mut app)
                 emit("committed", chat_id(app.saved.projects[index]), msg.trim())
@@ -730,7 +735,7 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
         }
         "createWorktree" => {
             let branch = property(request, "branch")
-            if create_git_worktree(selected_dir(app), branch) is .Some(wt_path) {
+            if create_git_worktree(app.saved.projects[index].root, branch) is .Some(wt_path) {
                 open_project(mut app, wt_path)
                 request_git_badge(mut app)
                 notice("Opened new Git worktree.")
@@ -742,7 +747,7 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
         }
         "worktreeRemove" => {
             let target = property(request, "target")
-            if remove_git_worktree(selected_dir(app), target) {
+            if remove_git_worktree(app.saved.projects[index].root, target) {
                 notice("Removed clean Git worktree.")
             } else {
                 notice("Could not remove worktree (commit or stash changes first).")
@@ -829,20 +834,23 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
             return
         }
         "files" => {
-            list_files(mut app, selected_dir(app))
-            emit("files", app.saved.selected, std.json.encode(filter_files(app.cached_files, "", 1200)))
+            let cid = chat_id(app.saved.projects[index])
+            list_files(mut app, app.saved.projects[index].root.clone())
+            emit("files", cid, std.json.encode(filter_files(app.cached_files, "", 1200)))
             return
         }
         "filterFiles" => {
-            list_files(mut app, selected_dir(app))
+            let cid = chat_id(app.saved.projects[index])
+            list_files(mut app, app.saved.projects[index].root.clone())
             let filtered = filter_files(app.cached_files, data, 200)
-            emit("filesFiltered", app.saved.selected, std.json.encode(filtered))
+            emit("filesFiltered", cid, std.json.encode(filtered))
             return
         }
         "mentionFiles" => {
-            list_files(mut app, selected_dir(app))
+            let cid = chat_id(app.saved.projects[index])
+            list_files(mut app, app.saved.projects[index].root.clone())
             let filtered = filter_files(app.cached_files, data, 12)
-            emit("mentionResults", app.saved.selected, std.json.encode(filtered))
+            emit("mentionResults", cid, std.json.encode(filtered))
             return
         }
         "analytics" => {
@@ -894,9 +902,11 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
             return
         }
         "searchCode" => {
-            list_files(mut app, selected_dir(app))
-            let hits = search_project(selected_dir(app), app.cached_files, data, 150)
-            emit("searchResults", app.saved.selected, std.json.encode(hits))
+            let root = app.saved.projects[index].root.clone()
+            let cid = chat_id(app.saved.projects[index])
+            list_files(mut app, root.clone())
+            let hits = search_project(root, app.cached_files, data, 150)
+            emit("searchResults", cid, std.json.encode(hits))
             return
         }
         "workspaceRead" | "workspaceSave" => {
@@ -911,7 +921,7 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
         "writeCode" => {
             let target_path = property(request, "path")
             let content = property(request, "content")
-            if write_source(selected_dir(app), target_path, content) {
+            if write_source(app.saved.projects[index].root, target_path, content) {
                 app.code_path = target_path
                 send_code(mut app, true)
                 request_git_badge(mut app)
@@ -929,7 +939,7 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
             open_web_preview(app.saved.projects[index])
         }
         "previewStop" => {
-            Desktop.stop(std.bytes.of_str("preview:${app.saved.selected}"))
+            Desktop.stop(std.bytes.of_str("preview:${chat_id(app.saved.projects[index])}"))
             Desktop.preview([])
         }
         "skills" => {
@@ -1301,6 +1311,9 @@ priv fn child_event(mut app: App, op: str, key: str, data: str) needs {
                 return
             }
             if op == "childExit" {
+                if app.sub_dirs.remove("sub:${target.tab}:${target.root}") is .Some(sdir) {
+                    clean_stage(sdir)
+                }
                 subagent_finish(mut app.saved.projects[index], target.tab, if data == "0" { "done" } else { "failed" })
                 persist(app)
                 render(mut app)
@@ -1339,7 +1352,10 @@ priv fn child_event(mut app: App, op: str, key: str, data: str) needs {
             }
         }
         "explain" => {
-            if op == "childLine" { explanation_line(mut app.connections[index], data) }
+            if op == "childLine" {
+                explanation_line(mut app.connections[index], data)
+                return
+            }
             if op == "childExit" { explanation_done(mut app.saved.projects[index], mut app.connections[index], data) }
         }
         "localtool" => {

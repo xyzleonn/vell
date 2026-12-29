@@ -34,7 +34,7 @@ priv fn set_tasks(mut project: Project, entries: std.json.Cursor) {
         if text.is_empty() || tasks.len() >= 60 { continue }
         tasks.push(TaskItem { id: "${tasks.len() + 1}", text: excerpt(text, 300), status: task_status(property(item, "status")) })
     }
-    if tasks.len() > 0 { project.tasks = move tasks }
+    project.tasks = move tasks
 }
 
 /// Claude Code changes single tasks by id.
@@ -118,14 +118,16 @@ priv fn steer(mut project: Project, mut run: Connection, text: str, images: Vec<
 }
 
 priv fn can_compact_session(project: Project, run: Connection) -> bool {
-    !project.running && !project.explaining && !project.session.is_empty() && run.started &&
-        run.stage == "ready" && run.approvals.is_empty() && !run.compacting &&
+    if project.running || project.explaining || !run.approvals.is_empty() || run.compacting { return false }
+    if project.provider.starts_with("api:") { return run.local_messages.len() > 8 }
+    !project.session.is_empty() && run.started && run.stage == "ready" &&
         (project.provider == "codex" || project.provider == "claude" || project.provider == "antigravity")
 }
 
 priv fn compact_due(project: Project, run: Connection, threshold: u64) -> bool {
     threshold > 0 && project.stats.context_limit > 0 && !run.compact_requested &&
-        project.phase == "finished" && can_compact_session(project, run) &&
+        !run.failure && !run.cancelled && (project.phase == "finished" || project.phase == "queued") &&
+        can_compact_session(project, run) &&
         project.stats.context_used >= project.stats.context_limit * threshold / 100
 }
 

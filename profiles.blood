@@ -78,21 +78,7 @@ priv fn all_native_tool_names() -> Vec<str> {
 }
 
 priv fn default_coding_tools() -> Vec<str> {
-    [
-        "list_files",
-        "read_file",
-        "search_code",
-        "load_context",
-        "request_folder_access",
-        "edit_file",
-        "write_file",
-        "run_command",
-        "memory_read",
-        "memory_append",
-        "memory_replace",
-        "delegate_agent",
-        "post_alert"
-    ]
+    all_native_tool_names()
 }
 
 priv fn default_assistant_tools() -> Vec<str> {
@@ -641,6 +627,11 @@ priv fn save_agent_profile(mut app: App, request: std.json.Cursor) needs { Deskt
         builtin: builtin
     }
 
+    if existing_idx.is_none() && app.saved.agent_profiles.len() >= 64 {
+        notice("Profile limit reached (64). Delete an unused agent first.")
+        return
+    }
+
     let _ok1 = write_text_safe(agent_soul_path(app.state_root, slug), soul_md)
     if has_memory {
         let _ok2 = write_text_safe(agent_memory_path(app.state_root, slug), memory_md)
@@ -656,10 +647,6 @@ priv fn save_agent_profile(mut app: App, request: std.json.Cursor) needs { Deskt
         app.saved.agent_profiles[i] = move entry
         notice("Updated agent profile: $name.")
     } else {
-        if app.saved.agent_profiles.len() >= 64 {
-            notice("Profile limit reached (64). Delete an unused agent first.")
-            return
-        }
         app.saved.agent_profiles.push(move entry)
         notice("Created agent profile: $name.")
     }
@@ -732,7 +719,11 @@ priv fn save_global_agent_docs(mut app: App, request: std.json.Cursor) needs { D
 }
 
 /// Imports a SOUL.md file or a Hermes-style profile folder (SOUL.md + optional MEMORY.md / profile.json).
-priv fn import_agent_from_path(mut app: App, raw_path: str, is_folder: bool) needs { Desktop, std.sys.Fs } {
+priv fn import_agent_from_path(mut app: App, raw_path: str) needs { Desktop, std.sys.Fs } {
+    if app.saved.agent_profiles.len() >= 64 {
+        notice("Profile limit reached (64). Delete an unused agent first.")
+        return
+    }
     let resolved = resolve(raw_path.trim())
     if resolved.is_empty() {
         notice("Choose a valid SOUL.md file or agent profile folder.")
@@ -743,7 +734,6 @@ priv fn import_agent_from_path(mut app: App, raw_path: str, is_folder: bool) nee
         notice("Selected path could not be opened.")
         return
     }
-    let _ = is_folder
     let soul_file = if folder { std.path.join(resolved, "SOUL.md") } else { resolved.clone() }
     if kind(soul_file) != 2 {
         notice("No SOUL.md found at the selected location.")

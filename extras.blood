@@ -284,8 +284,8 @@ priv fn design_slug(name: str) -> str {
     let out = ""
     for i in 0..name.len() {
         let c = name.byte(i)
-        if (c >= 97 && c <= 122) || (c >= 48 && c <= 57) { out.push(name[i..i + 1]) }
-        else if c >= 65 && c <= 90 { out.push(lower_letter(c + 32)) }
+        if (c >= 97 && c <= 122) || (c >= 48 && c <= 57) { out.push_byte(c) }
+        else if c >= 65 && c <= 90 { out.push_byte(c + 32) }
         else if !out.is_empty() && !out.ends_with("-") { out.push("-") }
     }
     while out.ends_with("-") { out = out[0..out.len() - 1].clone() }
@@ -358,9 +358,16 @@ priv fn docs_action(mut app: App, op: str, data: str, request: std.json.Cursor) 
         }
         "designDelete" => {
             if slug.is_empty() { return }
-            try { std.sys.Fs.remove(path)? } catch {
-                std.sys.IoError { .. } => notice("Could not delete the design.")
+            let removed = try {
+                std.sys.Fs.remove(path)?
+                true
+            } catch {
+                std.sys.IoError { .. } => {
+                    notice("Could not delete the design.")
+                    false
+                }
             }
+            if !removed { return }
             for project in mut app.saved.projects { if project.design == slug { project.design = "" } }
             persist(app)
             render(mut app)

@@ -302,7 +302,7 @@ priv fn plain_words(text: str) -> str {
         }
         let low = dict_lower(c)
         if (low >= 97 && low <= 122) || (low >= 48 && low <= 57) {
-            out.push(if low == c { text[i..i + 1].clone() } else { lower_letter(low) })
+            out.push_byte(low)
             gap = false
         } else if c != 39 && !gap {
             // An apostrophe joins: "don't" is "dont".
@@ -313,11 +313,6 @@ priv fn plain_words(text: str) -> str {
     }
     if !gap { out.push(" ") }
     out
-}
-
-priv fn lower_letter(c: u8) -> str {
-    let at = (c - 97).to_u64()
-    "abcdefghijklmnopqrstuvwxyz"[at..at + 1].clone()
 }
 
 /// `text` comes from `plain_words`. True when one of the spellings is in it as whole words.

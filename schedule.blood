@@ -40,9 +40,12 @@ priv fn schedule_interval(schedule: str) -> u64 {
     if schedule == "hourly" { return 3600 }
     if schedule == "daily" { return 86400 }
     if !schedule.starts_with("every ") || schedule.len() < 8 { return 0 }
+    let minutes = schedule.ends_with("m")
+    let hours = schedule.ends_with("h")
+    if !minutes && !hours { return 0 }
     let amount = small_number(schedule[6..schedule.len() - 1].trim())
-    if schedule.ends_with("m") && amount >= 5 { return amount * 60 }
-    if schedule.ends_with("h") { return amount * 3600 }
+    if minutes && amount >= 5 { return amount * 60 }
+    if hours { return amount * 3600 }
     0
 }
 
@@ -151,6 +154,7 @@ priv fn merge_runs(dir: str, mut saved: Saved) -> Vec<str> needs { std.sys.Fs } 
     let files = [std.path.join(dir, entry.name) for entry in std.sys.Fs.list(dir) ?? []
         if entry.name.starts_with("run-") && entry.name.ends_with(".json")]
     files.sort()
+    let merged: Vec<str> = []
     for file in files {
         let run = try { std.json.decode<Automation>(std.sys.Fs.read_text(file) ?? "")? } catch { std.json.Bad { .. } => continue }
         for item in mut saved.automations {
@@ -162,8 +166,9 @@ priv fn merge_runs(dir: str, mut saved: Saved) -> Vec<str> needs { std.sys.Fs } 
             item.last_branch = run.last_branch.clone()
             item.last_output = run.last_output.clone()
         }
+        merged.push(file.clone())
     }
-    move files
+    move merged
 }
 
 priv fn remove_files(files: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } {

@@ -233,7 +233,7 @@ priv fn patch_file(path: str, before: str, after: str) -> str {
 priv fn set_changes(mut project: Project, before: Map<str, str>, before_paths: Set<str>, after: Snapshot, fully_read: bool) {
     let touched: Vec<str> = []
     for path in before.keys_view() {
-        let previous = before.lookup(path).unwrap_or("")
+        let .Some(previous) = before.get_view(path) else { continue }
         if after.files.get_view(path) is .Some(current) {
             if previous != current { touched.push(path.clone()) }
         } else {
@@ -304,9 +304,10 @@ priv fn search_in_text(path: str, content: str, query: str, limit: u64, mut hits
     }
 }
 
-/// Every hit of `git grep` over the files `paths_for` lists, up to 4 MB of them. None outside a repository.
-priv fn git_grep(root: str, query: str) -> Option<str> needs { std.sys.Process } {
-    let search = "git -c grep.column=false -c grep.fullName=false grep --no-color --untracked -nzIiF -e \"$$1\""
+/// Every hit of `git grep` over the files `paths_for` lists, bounded per file and up to 4 MB. None outside a repository.
+priv fn git_grep(root: str, query: str, max_per_file: u64) -> Option<str> needs { std.sys.Process } {
+    let cap = if max_per_file > 0 { max_per_file } else { 50 }
+    let search = "git -c grep.column=false -c grep.fullName=false grep --no-color --untracked --max-count=$cap -nzIiF -e \"$$1\""
     let script = "{ $search; [ $$? -le 1 ] || printf '\\0failed'; } | head -c 4000000"
     let out = capture(root, "/bin/sh", ["-c", script, "sh", query.clone()]) ?? return .None
     if out.stdout.ends_with("\u{0}failed") { return .None }
@@ -319,7 +320,7 @@ priv fn search_project(root: str, paths: Vec<str>, raw_query: str, limit: u64) -
     let query = raw_query.trim()
     let hits: Vec<SearchHit> = []
     if query.len() < 2 { return move hits }
-    if git_grep(root, query) is .Some(found) {
+    if git_grep(root, query, limit) is .Some(found) {
         for line in found.lines() {
             if hits.len() >= limit { break }
             // path NUL line number NUL text
@@ -412,7 +413,8 @@ priv fn load_git_changes(mut project: Project, scope: str) -> bool needs { std.s
     args.push("--")
     let .Some(out) = capture(project.root, "git", move args) else { return false }
     let .Some(list) = capture(project.root, "git", move names) else { return false }
-    let diff = out.stdout.clone()
+    let truncated = out.stdout.len() > 80000
+    let diff = excerpt(out.stdout, 80000)
     let files = [path.clone() for path in list.stdout.split("\u{0}") if !path.is_empty()]
     if scope == "uncommitted" {
         let .Some(untracked) = capture(project.root, "git", ["ls-files", "-o", "--exclude-standard", "-z"]) else { return false }
@@ -423,13 +425,15 @@ priv fn load_git_changes(mut project: Project, scope: str) -> bool needs { std.s
             if diff.len() >= 80000 { incomplete = true; continue }
             if read_source(project.root, path) is .Some(text) {
                 diff.push(patch_file(path, "", text))
+                diff.push("\n")
             } else { incomplete = true }
         }
         if incomplete { coverage.push(" Partial untracked file content.") }
     }
     files.sort()
+    if diff.len() > 80000 { truncated = true }
     project.diff = excerpt(diff, 80000)
-    if project.diff.contains("[truncated]") { coverage.push(" Diff truncated.") }
+    if truncated { coverage.push(" Diff truncated.") }
     project.files = move files
     project.review_scope = scope.clone()
     project.selected_review = ""

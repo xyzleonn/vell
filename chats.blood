@@ -98,6 +98,7 @@ priv fn chat_action(mut app: App, op: str, key: str, data: str, request: std.jso
         "newChat" => {
             create_chat(mut app, key, property(request, "category"), property(request, "branch"))
             if selected(app) is .Some(index) { refresh_models(mut app, app.saved.projects[index].provider.clone()) }
+            return
         }
         "addCategory" => {
             if project_index(app, key) is .Some(index) {

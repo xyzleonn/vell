@@ -71,7 +71,13 @@ priv fn ask_notes(mut app: App, index: u64, question: str) needs { Desktop, std.
     if app.notes_dir.is_empty() { return }
     let key = "notes:${app.notes_run}"
     app.notes_busy = spawn(key, app.saved.projects[index].root, "log", notes_args(agent, prompt, std.path.join(app.notes_dir, "reply.md")))
-    if app.notes_busy { Desktop.end_input(std.bytes.of_str(key)) } else { notice("Could not start $agent.") }
+    if app.notes_busy {
+        Desktop.end_input(std.bytes.of_str(key))
+    } else {
+        clean_stage(app.notes_dir)
+        app.notes_dir = ""
+        notice("Could not start $agent.")
+    }
     emit_notes(app, index)
 }
 

@@ -10,7 +10,7 @@ static GString *ssh_input;
 /* One GLib backend per canonical directory, one attached GUI. The short-lived
  * SSH command only relays bytes. No network listener and no credential file. */
 static int ssh_peer = -1, ssh_listener = -1;
-static guint ssh_expiry;
+static guint ssh_expiry, ssh_read_id, ssh_accept_id, ssh_sigterm_id, ssh_sigint_id;
 static char *ssh_socket_path;
 
 static bool ssh_write_all(int fd, const char *data, size_t length) {
@@ -29,36 +29,38 @@ static void ssh_relay(int fd) {
     char data[32768];
     for (;;) {
         if (poll(ends, 2, -1) < 0) { if (errno == EINTR) continue; _exit(1); }
-        for (int i=0; i<2; ++i) {
+        // Drain peer -> stdout before acting on stdin EOF so final messages (e.g. sshBusy) are not lost.
+        for (int i = 1; i >= 0; --i) {
             if (!ends[i].revents) continue;
             ssize_t n = read(ends[i].fd, data, sizeof data);
             if (n < 0 && errno == EINTR) continue;
-            if (n <= 0 || !ssh_write_all(i ? STDOUT_FILENO : fd, data, n)) _exit(0);
+            if (n <= 0 || !ssh_write_all(i ? STDOUT_FILENO : fd, data, (size_t)n)) _exit(0);
         }
     }
 }
 
 static gboolean ssh_expire(gpointer unused) {
     (void)unused;
+    ssh_expiry = 0;
     closed = true;
     return G_SOURCE_REMOVE;
 }
 
 static void ssh_detach(void) {
-    close(ssh_peer);
-    ssh_peer = -1;
-    g_string_truncate(ssh_input, 0);
-    ssh_expiry = g_timeout_add_seconds(300, ssh_expire, NULL);
+    ssh_read_id = 0;
+    if (ssh_peer >= 0) { close(ssh_peer); ssh_peer = -1; }
+    if (ssh_input) g_string_truncate(ssh_input, 0);
+    if (!ssh_expiry) ssh_expiry = g_timeout_add_seconds(300, ssh_expire, NULL);
 }
 
 static gboolean ssh_read(gint fd, GIOCondition condition, gpointer unused);
 static void ssh_attach(int fd) {
-    if (ssh_expiry) { g_source_remove(ssh_expiry); ssh_expiry = 0; }
+    g_clear_handle_id(&ssh_expiry, g_source_remove);
     ssh_peer = fd;
     fcntl(fd, F_SETFD, FD_CLOEXEC);
     struct timeval limit = {.tv_sec=10};
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof limit);
-    g_unix_fd_add(fd, G_IO_IN | G_IO_HUP | G_IO_ERR, ssh_read, NULL);
+    ssh_read_id = g_unix_fd_add(fd, G_IO_IN | G_IO_HUP | G_IO_ERR, ssh_read, NULL);
 }
 
 static gboolean ssh_accept(gint fd, GIOCondition condition, gpointer unused) {
@@ -85,22 +87,27 @@ static bool ssh_session(const char *state, const char *root) {
     struct sockaddr_un address = {.sun_family=AF_UNIX, .sun_path="session.sock"};
     int lock = open("transport.lock",O_CREAT|O_RDWR|O_CLOEXEC|O_NOFOLLOW,0600);
     if (lock < 0) return false;
+    int pair[2] = {-1, -1};
+    bool bound = false;
     ssh_listener = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (ssh_listener < 0) return false;
+    if (ssh_listener < 0) goto fail;
     if (flock(lock,LOCK_EX|LOCK_NB)) {
-        if (connect(ssh_listener,(struct sockaddr *)&address,sizeof address)) return false;
+        if (connect(ssh_listener,(struct sockaddr *)&address,sizeof address)) goto fail;
+        close(lock);
         ssh_relay(ssh_listener);
     }
-    fcntl(ssh_listener,F_SETFD,FD_CLOEXEC);
+    fcntl(ssh_listener, F_SETFD, FD_CLOEXEC);
+    fcntl(ssh_listener, F_SETFL, fcntl(ssh_listener, F_GETFL) | O_NONBLOCK);
     unlink(address.sun_path);
-    if (bind(ssh_listener,(struct sockaddr *)&address,sizeof address) || listen(ssh_listener,4)) return false;
+    if (bind(ssh_listener,(struct sockaddr *)&address,sizeof address) || listen(ssh_listener,4)) goto fail;
+    bound = true;
     ssh_socket_path = g_build_filename(state,address.sun_path,NULL);
-    int pair[2];
-    if (socketpair(AF_UNIX,SOCK_STREAM,0,pair) || chdir(root)) return false;
+    if (socketpair(AF_UNIX,SOCK_STREAM,0,pair) || chdir(root)) goto fail;
     pid_t pid = fork();
-    if (pid < 0) return false;
+    if (pid < 0) goto fail;
     if (pid) {
         close(ssh_listener);
+        ssh_listener = -1;
         close(lock);
         close(pair[1]);
         ssh_relay(pair[0]);
@@ -110,10 +117,20 @@ static bool ssh_session(const char *state, const char *root) {
     if (nullfd < 0) _exit(1);
     for (int i=0; i<3; i++) if (dup2(nullfd,i) < 0) _exit(1);
     close(nullfd);
+    ssh_sigterm_id = g_unix_signal_add(SIGTERM, close_on_signal, NULL);
+    ssh_sigint_id = g_unix_signal_add(SIGINT, close_on_signal, NULL);
     ssh_attach(pair[1]);
     close(pair[0]);
-    g_unix_fd_add(ssh_listener,G_IO_IN,ssh_accept,NULL);
+    ssh_accept_id = g_unix_fd_add(ssh_listener,G_IO_IN,ssh_accept,NULL);
     return true;
+fail:
+    if (pair[0] >= 0) close(pair[0]);
+    if (pair[1] >= 0) close(pair[1]);
+    if (bound && ssh_socket_path) unlink(ssh_socket_path);
+    g_clear_pointer(&ssh_socket_path, g_free);
+    if (ssh_listener >= 0) { close(ssh_listener); ssh_listener = -1; }
+    close(lock);
+    return false;
 }
 
 static gboolean ssh_read(gint fd, GIOCondition condition, gpointer unused) {
@@ -121,19 +138,24 @@ static gboolean ssh_read(gint fd, GIOCondition condition, gpointer unused) {
     char chunk[16384];
     ssize_t n = read(fd, chunk, sizeof chunk);
     if (n < 0 && (errno == EINTR || errno == EAGAIN)) return G_SOURCE_CONTINUE;
-    if (n <= 0 || memchr(chunk, 0, n)) { ssh_detach(); return G_SOURCE_REMOVE; }
+    if (n <= 0 || memchr(chunk, 0, (size_t)n)) { ssh_detach(); return G_SOURCE_REMOVE; }
     g_string_append_len(ssh_input, chunk, n);
-    char *end;
-    while ((end = memchr(ssh_input->str, '\n', ssh_input->len))) {
-        size_t len = end - ssh_input->str;
-        if (len >= MAX_EVENT || !g_utf8_validate(ssh_input->str, len, NULL)) {
+    size_t pos = 0;
+    const char *str = ssh_input->str;
+    size_t total = ssh_input->len;
+    while (pos < total) {
+        const char *end = memchr(str + pos, '\n', total - pos);
+        if (!end) break;
+        size_t len = (size_t)(end - (str + pos));
+        if (len >= MAX_EVENT / 2 || !g_utf8_validate(str + pos, (gssize)len, NULL)) {
             ssh_detach(); return G_SOURCE_REMOVE;
         }
         // Encode nested input as data so it cannot impersonate a native callback.
-        event("sshRequest", "", ssh_input->str, len);
-        g_string_erase(ssh_input, 0, len + 1);
+        event("sshRequest", "", str + pos, len);
+        pos += len + 1;
     }
-    if (ssh_input->len >= MAX_EVENT) { ssh_detach(); return G_SOURCE_REMOVE; }
+    if (pos > 0) g_string_erase(ssh_input, 0, pos);
+    if (ssh_input->len >= MAX_EVENT / 2) { ssh_detach(); return G_SOURCE_REMOVE; }
     return G_SOURCE_CONTINUE;
 }
 
@@ -154,10 +176,13 @@ int32_t bw_ssh_init(int32_t backend) {
     if (!json_parser_load_from_data(parser, hello, -1, NULL) ||
         !JSON_NODE_HOLDS_OBJECT(json_parser_get_root(parser))) return 0;
     JsonObject *msg = json_node_get_object(json_parser_get_root(parser));
-    const char *path = json_object_get_string_member_with_default(msg, "root", "");
+    const char *path = json_str_member(msg, "root", "");
     if (json_object_get_int_member_with_default(msg, "version", 0) != 1 || path[0] != '/') return 0;
-    g_autofree char *root = realpath(path, NULL);
-    if (!root || !strcmp(root, "/") || chdir(root) || access(root, R_OK | X_OK)) return 0;
+    char *resolved = realpath(path, NULL);
+    if (!resolved) return 0;
+    g_autofree char *root = g_strdup(resolved);
+    free(resolved);
+    if (!strcmp(root, "/") || chdir(root) || access(root, R_OK | X_OK)) return 0;
     g_autofree char *id = g_compute_checksum_for_string(G_CHECKSUM_SHA256, root, -1);
     g_autofree char *state = g_build_filename(g_get_home_dir(), ".local", "state", "vell-ssh-v1", id, NULL);
     g_autofree char *bin = g_strdup_printf("%s/.local/bin:%s/.opencode/bin:%s/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:%s",

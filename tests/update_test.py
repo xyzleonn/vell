@@ -57,6 +57,27 @@ class UpdateTest(unittest.TestCase):
         commit = self.git(self.origin, "rev-parse", "HEAD")
         self.assertEqual((self.clone / "build/source.txt").read_text(), f"{commit}\n{self.clone}\n")
 
+    def test_build_includes_local_edits_and_preserves_untracked_files(self):
+        (self.origin / "news").write_text("update")
+        self.release("old")
+        (self.clone / "program").write_text("mine")
+        (self.clone / "notes").write_text("keep")
+        run = self.update()
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(self.state(), ("mine", "mine"))
+        self.assertEqual((self.clone / "notes").read_text(), "keep")
+        self.assertEqual(self.git(self.clone, "rev-parse", "HEAD"), self.git(self.origin, "rev-parse", "HEAD"))
+        self.assertEqual(self.git(self.clone, "diff", "--name-only"), "program")
+
+    def test_edits_during_build_cancel_switch(self):
+        self.release("old", BUILD + 'echo later > ../../../program\n')
+        before = self.git(self.clone, "rev-parse", "HEAD")
+        run = self.update()
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("changed during the build", run.stderr)
+        self.assertEqual(self.git(self.clone, "rev-parse", "HEAD"), before)
+        self.assertEqual(self.state(), ("later\n", "old"))
+
     def test_failed_build_changes_nothing(self):
         self.release("new", "#!/bin/sh\necho broken >&2\nexit 1\n")
         self.assertNotEqual(self.update().returncode, 0)

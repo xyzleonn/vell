@@ -172,10 +172,18 @@ function switchNotes() {
   if (!notesOpen()) return;
   saveNotes();
   notesChat = model.selected;
+  $("notes-text").value = "";
+  $("notes-text").disabled = true;
+  $("notes-reply").hidden = true;
+  $("notes-state").textContent = "Loading…";
   act("notesOpen");
 }
 function drawNotes(owner, page) {
-  if (owner !== idOf(homeOf(chat())) && owner !== homeOf(chat())?.root) return;
+  const current = chat();
+  if (!current) return;
+  const home = homeOf(current);
+  if (owner !== idOf(home) && owner !== home?.root) return;
+  $("notes-text").disabled = false;
   if (!notesDirty && $("notes-text").value !== page.text) $("notes-text").value = page.text;
   if (noteJump) { selectLine($("notes-text"), noteJump); noteJump = 0; }
   notesBusy = page.busy;
@@ -232,7 +240,7 @@ function drawSkills() {
   $("skill-rows").replaceChildren(...(rows.length ? rows : [say(commands.length ? "Nothing matches." : `${agentName(chat().provider)} has no skills here.`)]));
 }
 $("skills-find").oninput = drawSkills;
-$("skills-find").onkeydown = event => { if (event.key === "Enter") { event.preventDefault(); $("skill-rows").querySelector(".skill button")?.click(); } };
+$("skills-find").onkeydown = event => { if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); $("skill-rows").querySelector(".skill button")?.click(); } };
 $("skills-again").onclick = () => { act("commands", { data: "refresh" }); notice("Asking the agent again."); };
 $("skills-hidden").onclick = () => { showHidden = !showHidden; drawSkills(); };
 
@@ -345,7 +353,7 @@ function drawDoc(page) {
   $("doc-text").title = page.path;
   $("design-delete").hidden = tab !== "design" || !design;
   $("design-list").replaceChildren(...["", ...page.designs].map(name => el("button", { type: "button", textContent: name || "Global", ariaPressed: String(name === design),
-    onclick: () => { saveDoc(); send("docRead", { doc: "design", design: name }); } })));
+    onclick: () => { saveDoc(); $("doc-text").disabled = true; send("docRead", { doc: "design", design: name }); } })));
 }
 for (const button of $("tabs").children) button.onclick = () => showTab(button.dataset.tab);
 $("tabs").onkeydown = event => {
@@ -418,8 +426,13 @@ function editLook(owner) {
     node.setAttribute("role", "radio");
     node.dataset.value = value;
     node.onkeydown = event => {
-      const next = { ArrowRight: node.nextSibling, ArrowLeft: node.previousSibling }[event.key];
-      if (next) { event.preventDefault(); next.focus(); next.click(); }
+      const siblings = [...node.parentElement.children];
+      const idx = siblings.indexOf(node);
+      const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 1, ArrowUp: -1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      const next = siblings[(idx + step + siblings.length) % siblings.length];
+      if (next) { next.focus(); next.click(); }
     };
     return node;
   };
@@ -532,7 +545,7 @@ function extraHits(page) {
       else { noteJump = hit.line; showNotes(true); }
     } });
   const item = chat();
-  for (const turn of [...item.timeline].reverse()) {
+  for (const turn of (item.timeline || []).toReversed()) {
     const decision = turn.decisions.find(matches);
     if (!decision) continue;
     rows.push({ kind: "Decisions", label: line(turn.title), hint: decision, run: () => {
@@ -604,14 +617,14 @@ function useFound(i) {
   searchDialog.close();
   row.run();
 }
-searchDialog.onclick = event => {
-  if (event.target !== searchDialog) return;
-  const r = searchDialog.getBoundingClientRect();
-  if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) searchDialog.close();
-};
+if (!("closedBy" in HTMLDialogElement.prototype)) {
+  let downOut = false;
+  searchDialog.onpointerdown = event => { downOut = event.target === searchDialog && outside(searchDialog, event); };
+  searchDialog.onpointerup = event => { if (downOut && event.target === searchDialog && outside(searchDialog, event)) searchDialog.close(); downOut = false; };
+}
 $("find").oninput = askFind;
 $("find").onkeydown = event => {
-  if (event.isComposing) return;
+  if (event.isComposing || event.keyCode === 229) return;
   const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
   if (step && finds.length) {
     event.preventDefault();
@@ -641,6 +654,7 @@ function chapterEntries(item, size) {
   });
   return prompts;
 }
+let chaptersKey = "";
 function markChapters(item) {
   const entries = chapterEntries(item, model.prefs.chapter_size);
   $("chapters-open").hidden = !entries.length;
@@ -653,7 +667,10 @@ function markChapters(item) {
     if (label && group.node.dataset.chapter !== label) group.node.dataset.chapter = label;
     if (!label && group.node.dataset.chapter) delete group.node.dataset.chapter;
   }
-  if ($("chapters").open) drawChapters();
+  if ($("chapters").open) {
+    const nextKey = JSON.stringify([idOf(item), model.prefs.chapter_size, entries.map(e => [e.at, e.start, e.name])]);
+    if (chaptersKey !== nextKey) { chaptersKey = nextKey; drawChapters(); }
+  }
 }
 function openChapters() {
   if (!chat()) return;
@@ -699,6 +716,7 @@ $("settings-skills").prepend(svg("skills"));
 $("settings-words").prepend(svg("words"));
 $("settings-find").oninput = findSettings;
 $("settings-find").onkeydown = event => {
+  if (event.isComposing || event.keyCode === 229) return;
   if (event.key === "Enter") $("settings-results").querySelector("button")?.click();
   if (event.key === "Escape" && event.target.value) {
     event.preventDefault();
@@ -719,12 +737,12 @@ function findSettings() {
       $("settings-find").value = "";
       findSettings();
       showTab(name);
-      const target = row?.querySelector("input, button.select") || button;
+      const target = row?.querySelector("input, button.select, button") || button;
       target.focus();
       target.scrollIntoView({ block: "nearest" });
     } }));
     if (button.textContent.toLowerCase().includes(query)) add(button.textContent);
-    for (const row of $("settings").querySelectorAll('[data-page="' + name + '"] .setting')) {
+    for (const row of $("settings").querySelectorAll('[data-page="' + name + '"] .setting:not([hidden])')) {
       if (row.textContent.toLowerCase().includes(query)) add(row.querySelector("b").textContent, row);
     }
   }
@@ -739,5 +757,6 @@ for (const option of $("s-theme").options) {
   $("theme-gallery").append(button);
 }
 function paintThemeChoices() {
-  for (const button of $("theme-gallery").children) button.setAttribute("aria-pressed", String(button.dataset.theme === model.prefs.theme));
+  const current = model.prefs.theme || "system";
+  for (const button of $("theme-gallery").children) button.setAttribute("aria-pressed", String(button.dataset.theme === current));
 }

@@ -176,7 +176,8 @@ priv fn shrink_local_results(mut messages: Vec<LocalMessage>, ceiling: u64, tota
         if messages[i].role == "tool" && messages[i].content.len() > 1300 {
             let before = messages[i].content.len() / 3
             messages[i].content = excerpt(messages[i].content, 1200)
-            remaining -= before - messages[i].content.len() / 3
+            let saved = before - messages[i].content.len() / 3
+            remaining = if remaining > saved { remaining - saved } else { 0 }
             shrunk = true
         }
     }
@@ -449,18 +450,39 @@ priv fn local_tool_write_file(root: str, args: std.json.Cursor, plan_mode: bool)
     if content.len() > MAX_FILE || content.contains("\u{0}") {
         return "Error: content is binary or exceeds the 384 KB limit."
     }
-    let target = std.path.join(root, rel)
-    let parent = std.path.parent(target) ?? root
+    let resolved_root = resolve(root)
+    if resolved_root.is_empty() { return "Error: project root could not be resolved." }
+    // Verify every existing ancestor component stays inside resolved_root and is not a symlink before creating directories.
+    let parts = rel.split("/")
+    let cur = resolved_root.clone()
+    if parts.len() > 1 {
+        for i in 0..parts.len() - 1 {
+            cur = std.path.join(cur, parts[i])
+            let k = kind(cur)
+            if k == 3 || k == 2 { return "Error: target escapes project root." }
+            if k == 1 {
+                let r = resolve(cur)
+                if r.is_empty() || (r != resolved_root && !r.starts_with("$resolved_root/")) {
+                    return "Error: target escapes project root."
+                }
+            }
+        }
+    }
+    let target = std.path.join(resolved_root, rel)
+    let parent = std.path.parent(target) ?? resolved_root
     try {
         std.sys.Fs.make_dir_all(parent)?
     } catch {
         std.sys.IoError { .. } => return "Error: could not create parent directory for $rel."
     }
-    let resolved_root = resolve(root)
     let resolved_parent = resolve(parent)
-    if resolved_root.is_empty() || resolved_parent.is_empty() ||
+    if resolved_parent.is_empty() ||
         (resolved_parent != resolved_root && !resolved_parent.starts_with("$resolved_root/")) {
         return "Error: target escapes project root."
+    }
+    let tk = kind(target)
+    if tk == 1 || tk == 3 {
+        return "Error: target is a directory or symlink."
     }
     try {
         std.sys.write_text(target, content)?
@@ -643,6 +665,10 @@ priv fn spawn_local_delegate_tool(
             return false
         }
         let used_model = resolve_binding_model(target_prof.model, binding)
+        if binding.protocol == "gemini" && !safe_model_segment(used_model) {
+            record_local_tool_result(mut app.saved.projects[index], mut app.connections[index], tc, "Error: invalid Gemini model name.")
+            return false
+        }
         let base = trim_trailing_slash(binding.base_url)
         let api_key = resolve_api_key(binding)
         let url = match binding.protocol {
@@ -735,6 +761,7 @@ priv fn on_delegate_event(mut app: App, did: str, op: str, data: str) needs { De
     let .Some(meta) = app.delegate_meta.remove(did) else { return }
     clean_stage(meta.req_dir)
     let .Some(index) = project_index(app, meta.chat_key) else { return }
+    if !app.saved.projects[index].running || app.connections[index].cancelled { return }
     let .Some(binding) = find_binding(app.saved, app.saved.projects[index].provider) else { return }
     // After New session or a provider switch the answer belongs to no turn any more.
     if app.connections[index].local_delegate != did { return }
@@ -746,8 +773,15 @@ priv fn on_delegate_event(mut app: App, did: str, op: str, data: str) needs { De
     let result = delegate_result(meta, target, raw, data)
     if app.connections[index].local_active_call_idx < app.connections[index].local_pending_calls.len() {
         let tc = app.connections[index].local_pending_calls[app.connections[index].local_active_call_idx].clone()
+        if tc.id != meta.tool_call_id { return }
         record_local_tool_result(mut app.saved.projects[index], mut app.connections[index], tc, result)
         app.connections[index].local_active_call_idx += 1
+        if app.connections[index].local_consecutive_errors >= 4 {
+            append_message(mut app.saved.projects[index], "status", "Stopped local loop after 4 consecutive tool errors.")
+            app.connections[index].failure = true
+            finish_turn(mut app.saved.projects[index], mut app.connections[index])
+            return
+        }
         process_next_local_tool(mut app, index, binding)
     }
     if !app.saved.projects[index].running { drain_turns(mut app) }

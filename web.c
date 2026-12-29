@@ -17,6 +17,9 @@
 #define OWN_PASSWORD_MIN 8
 #define MAX_FAILURES 5
 #define LOCKOUT (60 * G_USEC_PER_SEC)
+#define MAX_LOGIN_BODY 4096
+#define MAX_SESSIONS 64
+#define SESSION_TTL (30LL * 24 * 60 * 60 * G_USEC_PER_SEC)
 
 static const char *const ALLOWED[] = {
     "ready", "select", "prompt", "stop", "approvalDecision", "setModel", "provider", "newChat", "renameChat",
@@ -45,7 +48,14 @@ static gint64 locked_until;
 
 static bool random_bytes(unsigned char *bytes, size_t length, GError **error) {
     int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
-    bool ok = fd >= 0 && read(fd, bytes, length) == (ssize_t)length;
+    bool ok = fd >= 0;
+    size_t pos = 0;
+    while (ok && pos < length) {
+        ssize_t n = read(fd, bytes + pos, length - pos);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) { ok = false; break; }
+        pos += (size_t)n;
+    }
     if (fd >= 0) close(fd);
     if (!ok) g_set_error_literal(error, G_FILE_ERROR, G_FILE_ERROR_IO, "Cannot read /dev/urandom.");
     return ok;
@@ -105,15 +115,21 @@ static bool same_secret(const char *given, const char *wanted) {
 static bool signed_in(SoupServerMessage *message) {
     const char *header = soup_message_headers_get_one(soup_server_message_get_request_headers(message), "Cookie");
     if (!header || !sessions) return false;
+    gint64 now = g_get_monotonic_time();
     g_auto(GStrv) cookies = g_strsplit(header, ";", -1);
     for (char **cookie = cookies; *cookie; ++cookie) {
         const char *part = g_strstrip(*cookie);
         if (!g_str_has_prefix(part, "bloodline=")) continue;
         GHashTableIter iterator;
-        gpointer token;
+        gpointer token, expiry_ptr;
         g_hash_table_iter_init(&iterator, sessions);
-        while (g_hash_table_iter_next(&iterator, &token, NULL))
+        while (g_hash_table_iter_next(&iterator, &token, &expiry_ptr)) {
+            if (*(gint64 *)expiry_ptr < now) {
+                g_hash_table_iter_remove(&iterator);
+                continue;
+            }
             if (same_secret(part + strlen("bloodline="), token)) return true;
+        }
     }
     return false;
 }
@@ -139,6 +155,10 @@ static void login(SoupServerMessage *message) {
         return;
     }
     SoupMessageBody *body = soup_server_message_get_request_body(message);
+    if (!body || body->length < 0 || body->length > MAX_LOGIN_BODY) {
+        reply(message, SOUP_STATUS_BAD_REQUEST, "text/plain", "Invalid login request.");
+        return;
+    }
     g_autofree char *form_text = g_strndup(body->data ? body->data : "", (gsize)body->length);
     g_autoptr(GHashTable) form = soup_form_decode(form_text);
     const char *given = g_hash_table_lookup(form, "password");
@@ -156,7 +176,23 @@ static void login(SoupServerMessage *message) {
         soup_server_message_set_status(message, SOUP_STATUS_INTERNAL_SERVER_ERROR, NULL);
         return;
     }
-    g_hash_table_add(sessions, token);
+    if (g_hash_table_size(sessions) >= MAX_SESSIONS) {
+        GHashTableIter iterator;
+        gpointer key, val;
+        gpointer oldest_key = NULL;
+        gint64 oldest_exp = G_MAXINT64;
+        g_hash_table_iter_init(&iterator, sessions);
+        while (g_hash_table_iter_next(&iterator, &key, &val)) {
+            gint64 exp = *(gint64 *)val;
+            if (exp < now) g_hash_table_iter_remove(&iterator);
+            else if (exp < oldest_exp) { oldest_exp = exp; oldest_key = key; }
+        }
+        if (g_hash_table_size(sessions) >= MAX_SESSIONS && oldest_key)
+            g_hash_table_remove(sessions, oldest_key);
+    }
+    gint64 *expiry = g_new(gint64, 1);
+    *expiry = now + SESSION_TTL;
+    g_hash_table_replace(sessions, token, expiry);
     g_autofree char *cookie = g_strdup_printf("bloodline=%s; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000", token);
     soup_message_headers_append(soup_server_message_get_response_headers(message), "Set-Cookie", cookie);
     redirect(message, "/");
@@ -230,6 +266,7 @@ static void received(SoupWebsocketConnection *client, gint type, GBytes *bytes, 
     if (type != SOUP_WEBSOCKET_DATA_TEXT || !g_list_find(clients, client)) return;
     gsize length = 0;
     const char *data = g_bytes_get_data(bytes, &length);
+    if (!data || !length) return;
     g_autoptr(JsonParser) parser = json_parser_new();
     if (!json_parser_load_from_data(parser, data, (gssize)length, NULL)) return;
     JsonNode *node = json_parser_get_root(parser);
@@ -298,7 +335,7 @@ bool web_start(const char *view_dir, const char *state_dir, guint port, WebSink 
     deliver_to = sink;
     failures = 0;
     locked_until = 0;
-    sessions = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    sessions = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
     return true;
 }
 
@@ -323,20 +360,29 @@ static char *without_keys(const char *text) {
     g_autoptr(JsonParser) outer = json_parser_new();
     g_autoptr(JsonParser) inner = json_parser_new();
     if (!json_parser_load_from_data(outer, text, -1, NULL)) return NULL;
-    JsonObject *message = json_node_get_object(json_parser_get_root(outer));
-    if (!json_parser_load_from_data(inner, json_object_get_string_member_with_default(message, "data", ""), -1, NULL))
+    JsonNode *outer_root = json_parser_get_root(outer);
+    if (!outer_root || !JSON_NODE_HOLDS_OBJECT(outer_root)) return NULL;
+    JsonObject *message = json_node_get_object(outer_root);
+    JsonNode *data_node = json_object_get_member(message, "data");
+    if (!data_node || !JSON_NODE_HOLDS_VALUE(data_node) || json_node_get_value_type(data_node) != G_TYPE_STRING)
+        return NULL;
+    const char *raw_data = json_node_get_string(data_node);
+    if (!raw_data || !json_parser_load_from_data(inner, raw_data, -1, NULL))
         return NULL;
     JsonNode *state = json_parser_get_root(inner);
     if (!state || !JSON_NODE_HOLDS_OBJECT(state)) return NULL;
     JsonNode *bindings = json_object_get_member(json_node_get_object(state), "bindings");
     if (bindings && JSON_NODE_HOLDS_ARRAY(bindings)) {
         JsonArray *list = json_node_get_array(bindings);
-        for (guint i = 0; i < json_array_get_length(list); ++i)
-            json_object_set_string_member(json_array_get_object_element(list, i), "api_key", "");
+        for (guint i = 0; i < json_array_get_length(list); ++i) {
+            JsonNode *item = json_array_get_element(list, i);
+            if (item && JSON_NODE_HOLDS_OBJECT(item))
+                json_object_set_string_member(json_node_get_object(item), "api_key", "");
+        }
     }
     g_autofree char *data = json_to_string(state, FALSE);
     json_object_set_string_member(message, "data", data);
-    return json_to_string(json_parser_get_root(outer), FALSE);
+    return json_to_string(outer_root, FALSE);
 }
 
 /* Terminal output and local preview payloads stay on the desktop. */

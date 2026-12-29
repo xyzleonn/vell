@@ -33,14 +33,19 @@ function menu(anchor, rows, { point, up = false, end = false, role = "menu", nam
   box.onkeydown = event => {
     const to = { ArrowDown: at + 1, ArrowUp: at < 0 ? items.length - 1 : at - 1, Home: 0, End: items.length - 1 }[event.key];
     event.stopPropagation();
-    if (to !== undefined) { event.preventDefault(); mark((to + items.length) % items.length); nodes[at].scrollIntoView({ block: "nearest" }); }
-    else if (event.key === "Enter" || (event.key === " " && !typed)) { event.preventDefault(); pick(at); }
+    if (event.timeStamp - typedAt >= 700) typed = "";
+    if (to !== undefined) {
+      event.preventDefault();
+      if (!items.length) return;
+      mark((to + items.length) % items.length);
+      nodes[at]?.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "Enter" || (event.key === " " && !typed)) { event.preventDefault(); pick(at); }
     else if (event.key === "Tab" || event.key === "Escape") { event.preventDefault(); box.hidePopover(); }
     else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
       typed = event.timeStamp - typedAt < 700 ? typed + event.key.toLowerCase() : event.key.toLowerCase();
       typedAt = event.timeStamp;
       const found = items.findIndex(row => row.label.toLowerCase().startsWith(typed));
-      if (found >= 0) { mark(found); nodes[at].scrollIntoView({ block: "nearest" }); }
+      if (found >= 0) { mark(found); nodes[at]?.scrollIntoView({ block: "nearest" }); }
     }
   };
   box.addEventListener("toggle", event => {
@@ -108,8 +113,12 @@ function choices(select, mark) {
   const value = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
   const paint = () => {
     const held = group.contains(document.activeElement);
-    group.replaceChildren(...[...select.options].map(option => {
-      const button = el("button", { type: "button", className: "choice", role: "radio", title: option.textContent, disabled: select.disabled, onclick: () => {
+    const opts = [...select.options];
+    const hasSelected = opts.some(o => o.selected);
+    group.replaceChildren(...opts.map((option, i) => {
+      const button = el("button", { type: "button", className: "choice", role: "radio", title: option.textContent,
+        tabIndex: option.selected || (!hasSelected && i === 0) ? 0 : -1,
+        disabled: select.disabled, onclick: () => {
         if (select.value === option.value) return;
         select.value = option.value;
         select.dispatchEvent(new Event("change", { bubbles: true }));

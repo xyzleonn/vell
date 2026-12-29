@@ -43,7 +43,6 @@ priv struct UiPrefs {
     onboarded: bool = false
     free_presets_seeded: bool = false
     words: bool = true
-    hidden_seeded: bool = false
     skills_curated: bool = false
     accent: str = ""
     compact: bool = false
@@ -359,8 +358,6 @@ priv struct Connection {
     failure: bool = false
     cancelled: bool = false
     api_buffer: str = ""
-    history_list: str = ""
-    history_open: str = ""
     last_steer: str = ""
     started: bool = false
     stage: str = ""
@@ -368,12 +365,14 @@ priv struct Connection {
     turn: str = ""
     approvals: Vec<PendingApproval> = []
     streamed: bool = false
+    streamed_thinking: bool = false
     streaming_only: bool = false
     before: Map<str, str> = Map.new()
     before_paths: Set<str> = Set.new()
     skipped_source: bool = false
     complete_snapshot: bool = false
     explain_text: str = ""
+    explain_provider: str = ""
     snapshot_dir: str = ""
     previewed_checkpoint: str = ""
     explain_dir: str = ""
@@ -384,7 +383,6 @@ priv struct Connection {
     acp_model_config_id: str = "model"
     acp_effort_config_id: str = ""
     acp_uses_legacy_model: bool = false
-    pending_model_sync: bool = false
     pending_effort_sync: bool = false
     control_seq: u64 = 0
     checkpoints: Vec<SavedCheckpoint> = []
@@ -557,6 +555,7 @@ priv struct App {
     delegate_seq: u64 = 0
     delegate_bufs: Map<str, str> = Map.new()
     delegate_meta: Map<str, PendingDelegate> = Map.new()
+    sub_dirs: Map<str, str> = Map.new()
 }
 
 priv fn clamp_u64(value: u64, lo: u64, hi: u64) -> u64 {
@@ -887,6 +886,12 @@ priv fn prepare_state(directory: str) -> bool needs { std.sys.Fs } {
     } catch { std.sys.IoError { .. } => false }
 }
 
+priv fn max_seq_id(current: u64, id: str, prefix: str) -> u64 {
+    if !id.starts_with(prefix) { return current }
+    let n = parse_u64_str(strip_prefix(id, prefix))
+    if n > current { n } else { current }
+}
+
 /// The highest number among ids such as "auto-3", 0 without one.
 priv fn last_number(prefix: str, ids: Vec<str>) -> u64 {
     let last: u64 = 0
@@ -996,11 +1001,13 @@ priv fn render(mut app: App) needs { Desktop } {
     }
     emit("inbox", "", std.json.encode(inbox))
     emit("work", "", std.json.encode([chat_work(project, app.now) for project in app.saved.projects]))
-    if project_index(app, app.saved.selected) is .Some(index) {
-        emit("meter", app.saved.selected, std.json.encode(context_meter(app.saved.projects[index])))
+    let sel_idx = project_index(app, app.saved.selected)
+    if sel_idx is .Some(index) {
+        let limit = context_limit_for(app.saved, app.saved.projects[index])
+        emit("meter", app.saved.selected, std.json.encode(context_meter(app.saved.projects[index], limit)))
     }
     emit_event(state_event(mut app.saved, mut app.shown))
-    if project_index(app, app.saved.selected) is .Some(index) {
+    if sel_idx is .Some(index) {
         let queue = app.connections[index].approvals
         if queue.get_view(0) is .Some(approval) {
             emit("approval", app.saved.selected, std.json.encode(approval_payload(app.saved.projects[index], approval)))
@@ -1045,29 +1052,32 @@ priv fn redact_prefix(text: str, prefix: str) -> str {
     let bytes = std.bytes.of_str(text)
     let plen = prefix.len()
     if plen == 0 || !text.contains(prefix) || bytes.len() < plen + 12 { return text.clone() }
+    let pbytes = std.bytes.of_str(prefix)
     let out = ""
+    let start: u64 = 0
     let i: u64 = 0
     while i < bytes.len() {
-        if bytes[i] == prefix.byte(0) && (i == 0 || !is_token_char(bytes[i - 1])) && i + plen + 12 <= bytes.len() && bytes[i..i + plen] == std.bytes.of_str(prefix) {
+        if bytes[i] == pbytes[0] && (i == 0 || !is_token_char(bytes[i - 1])) && i + plen + 12 <= bytes.len() && bytes[i..i + plen] == pbytes {
             let j = i + plen
             while j < bytes.len() && (is_token_char(bytes[j]) || (prefix == "Bearer " && (bytes[j] == 46 || bytes[j] == 43 || bytes[j] == 47 || bytes[j] == 61))) { j += 1 }
             if j - (i + plen) >= 12 {
+                if i > start { out.push(text[start..i]) }
                 out.push("[REDACTED]")
                 i = j
+                start = j
                 continue
             }
         }
-        let next = i + 1
-        while next < bytes.len() && (bytes[next] & 192) == 128 { next += 1 }
-        out.push(text[i..next])
-        i = next
+        i += 1
     }
+    if start == 0 { return text.clone() }
+    if start < bytes.len() { out.push(text[start..bytes.len()]) }
     move out
 }
 
 // Fail closed for a pasted key whose closing delimiter was cut off.
 priv fn redact_keys(text: str) -> str {
-    if !text.contains("PRIVATE KEY-----") { return text.clone() }
+    if !text.contains("-----BEGIN ") || !text.contains("PRIVATE KEY-----") { return text.clone() }
     let out = ""
     let hidden = false
     for line in text.lines() {
@@ -1326,7 +1336,13 @@ priv fn drop_chat(mut app: App, index: u64) needs { Desktop, std.sys.Fs } {
         if other.branch_source == id { other.branch_source = "" }
     }
     for sub in app.saved.projects[index].subagents {
-        if sub.kind == "manual" { Desktop.stop(std.bytes.of_str("sub:${sub.id}:$id")) }
+        let skey = "sub:${sub.id}:$id"
+        if sub.status == "running" { Desktop.stop(std.bytes.of_str(skey)) }
+        if app.sub_dirs.remove(skey) is .Some(sdir) { clean_stage(sdir) }
+    }
+    let tid = app.saved.projects[index].turn_id.clone()
+    if !tid.is_empty() && !app.connections[index].snapshot_phase.is_empty() {
+        Desktop.stop(std.bytes.of_str("snapshot:${app.connections[index].snapshot_phase}:$tid:$id"))
     }
     let _draft = app.context_drafts.remove(id)
     Desktop.stop(std.bytes.of_str("localtool:$id"))
@@ -1418,10 +1434,21 @@ priv fn safe_binding_id(raw: str) -> str {
 /// HTTPS, or plain HTTP to this machine only: "http://localhost.example.com" is someone else.
 priv fn safe_base_url(url: str) -> bool {
     if url.starts_with("https://") { return true }
-    for local in ["http://127.0.0.1", "http://localhost"] {
+    for local in ["http://127.0.0.1", "http://localhost", "http://[::1]"] {
         if url == local || url.starts_with("$local:") || url.starts_with("$local/") { return !url.contains("@") }
     }
     false
+}
+
+/// Rejects path traversal / query injection in model IDs interpolated into Gemini URLs.
+priv fn safe_model_segment(model: str) -> bool {
+    if model.is_empty() || model.len() > 160 || model.contains("..") { return false }
+    for i in 0..model.len() {
+        let c = model.byte(i)
+        let ok = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45 || c == 46 || c == 95
+        if !ok { return false }
+    }
+    true
 }
 
 /// One-time presets from mnfst/awesome-free-llm-apis: permanent-free OpenAI-compatible
@@ -1864,7 +1891,8 @@ priv fn reset_agent(mut project: Project, mut run: Connection) needs { Desktop, 
     run.approvals.clear()
     run.prompt = ""
     run.needs_restart = false
-    run.pending_model_sync = false
+    run.streamed = false
+    run.streamed_thinking = false
     run.pending_effort_sync = false
     run.sent_refs.clear()
     run.allowed.clear()
@@ -1898,7 +1926,6 @@ priv fn reset_agent(mut project: Project, mut run: Connection) needs { Desktop, 
     run.images.clear()
     project.session = ""
     project.active_model = ""
-    project.stats.context_used = 0
 }
 
 priv fn valid_tab_char(c: u8) -> bool {
@@ -1974,10 +2001,6 @@ priv fn set_access_mode(mut project: Project, mode: str) {
     }
 }
 
-priv fn text_contains_ci(haystack: str, needle: str) -> bool {
-    dict_contains_ci(haystack, needle)
-}
-
 priv fn is_vulnerable_action(action: str) -> bool {
     let risky: Vec<str> = [
         "rm -", "rm ", "rmdir", "sudo ", "su ", "chmod ", "chown ",
@@ -1991,7 +2014,7 @@ priv fn is_vulnerable_action(action: str) -> bool {
         "api_key", "apikey", "secret", "password", "credentials", "token"
     ]
     for pattern in risky {
-        if text_contains_ci(action, pattern) { return true }
+        if dict_contains_ci(action, pattern) { return true }
     }
     false
 }

@@ -158,6 +158,11 @@ priv fn start_api_prompt(mut app: App, index: u64, binding: ApiBinding, stable: 
 
     let base = trim_trailing_slash(binding.base_url)
     let api_key = resolve_api_key(binding)
+    if binding.protocol == "gemini" && !safe_model_segment(model) {
+        append_message(mut app.saved.projects[index], "status", "Invalid Gemini model name for ${binding.label}.")
+        app.saved.projects[index].running = false
+        return
+    }
     let url = match binding.protocol {
         "anthropic" => "$base/v1/messages"
         "gemini" => "$base/v1beta/models/$model:generateContent"
@@ -399,6 +404,15 @@ priv fn read_openai_usage(usage: std.json.Cursor, mut run: Connection) {
 priv fn api_reply_usage(protocol: str, raw: str) -> Option<TurnUsage> {
     let response = std.json.Cursor.new(std.bytes.of_str(raw))
     if protocol == "anthropic" { return anthropic_turn_usage(field(response, "usage")) }
+    if protocol == "openai" {
+        let usage = field(response, "usage")
+        if (usage.get_field("prompt_tokens") ?? .None) is .None { return .None }
+        return .Some(TurnUsage {
+            input: json_u64_num(usage, "prompt_tokens"),
+            output: json_u64_num(usage, "completion_tokens"),
+            cached: json_u64_num(field(usage, "prompt_tokens_details"), "cached_tokens")
+        })
+    }
     let usage = field(response, "usageMetadata")
     if (usage.get_field("promptTokenCount") ?? .None) is .None { return .None }
     .Some(TurnUsage {

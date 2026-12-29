@@ -39,5 +39,8 @@ static void serve_agents(void) {
     agent_socket = g_strdup(path);
     atexit(forget_socket);
     g_signal_connect(service, "incoming", G_CALLBACK(agent_connected), NULL);
+#ifndef __APPLE__
+    agent_service = service;
+#endif
     g_setenv("VEIN_BROWSER_SOCKET", path, TRUE);
 }

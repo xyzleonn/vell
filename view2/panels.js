@@ -223,7 +223,16 @@ function syncFrame() {
   send("browserFrame", { data: rect });
 }
 new ResizeObserver(syncFrame).observe($("frame"));
-new MutationObserver(syncFrame).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open", "hidden"] });
+const dialogObserver = new MutationObserver(syncFrame);
+for (const dialog of document.querySelectorAll("dialog")) dialogObserver.observe(dialog, { attributes: true, attributeFilter: ["open"] });
+new MutationObserver(mutations => {
+  for (const m of mutations) {
+    for (const node of m.addedNodes) {
+      if (node.nodeName === "DIALOG") dialogObserver.observe(node, { attributes: true, attributeFilter: ["open"] });
+    }
+  }
+  syncFrame();
+}).observe(document.body, { childList: true });
 window.addEventListener("resize", syncFrame);
 document.addEventListener("toggle", syncFrame, true);
 const browse = () => ({ type: "web", url: $("url").value.trim(), command: $("serve-command").value.trim() });
@@ -305,9 +314,18 @@ function setSplit(percent) {
 $("diff-split").onpointerdown = event => {
   if (!event.isPrimary || event.button !== 0) return;
   const box = $("body").getBoundingClientRect();
-  event.target.setPointerCapture(event.pointerId);
-  event.target.onpointermove = move => setSplit((box.right - move.clientX) / box.width * 100);
-  event.target.onlostpointercapture = () => { event.target.onpointermove = null; };
+  const target = event.currentTarget;
+  let raf = 0, lastX = event.clientX;
+  const stop = () => {
+    target.onpointermove = target.onpointerup = target.onpointercancel = target.onlostpointercapture = null;
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+  };
+  target.setPointerCapture(event.pointerId);
+  target.onpointermove = move => {
+    lastX = move.clientX;
+    if (!raf) raf = requestAnimationFrame(() => { raf = 0; setSplit((box.right - lastX) / box.width * 100); });
+  };
+  target.onpointerup = target.onpointercancel = target.onlostpointercapture = stop;
 };
 $("diff-split").onkeydown = event => {
   const step = { ArrowLeft: 3, ArrowRight: -3 }[event.key];
@@ -325,6 +343,7 @@ function termTheme() {
 }
 let termKey = "";
 function paintTerminals() {
+  if (!shells.size) { termKey = ""; return; }
   const theme = termTheme(), fontSize = Math.round(14 * (model.prefs.font_scale || 100) / 100);
   const scrollback = model.prefs.terminal_history || 4000, cursorBlink = !model.prefs.reduce_motion;
   const key = JSON.stringify([theme, fontSize, scrollback, cursorBlink]);
@@ -349,8 +368,13 @@ function shell(key) {
   term.attachCustomKeyEventHandler(event => !(event.ctrlKey && backquote(event)));
   term.onData(data => send("terminalInput", { key, tab: "1", data }));
   term.onResize(({ rows, cols }) => send("terminalResize", { key, tab: "1", rows, cols }));
-  const item = { term, fit, node };
-  new ResizeObserver(() => { if (node.offsetHeight && node.offsetWidth) fit.fit(); }).observe(node);
+  let fitRaf = 0;
+  const ro = new ResizeObserver(() => {
+    if (!node.offsetHeight || !node.offsetWidth || fitRaf) return;
+    fitRaf = requestAnimationFrame(() => { fitRaf = 0; if (node.offsetHeight && node.offsetWidth) fit.fit(); });
+  });
+  ro.observe(node);
+  const item = { term, fit, node, ro };
   shells.set(key, item);
   return item;
 }
@@ -447,9 +471,7 @@ function actions() {
 }
 function search() {
   const words = $("palette-input").value.toLowerCase().split(/\s+/).filter(Boolean);
-  const all = sessions
-    ? sessions.map(s => ({ label: s.title || s.id, hint: `${agentName(s.agent)}, ${s.when}`, run: () => act("sessionOpen", { agent: s.agent, id: s.id }) }))
-    : [...actions(), ...model.projects.filter(p => idOf(p) !== model.selected).map(p => ({ label: nameOf(p), hint: projectName(p), run: () => select(idOf(p)) }))];
+  const all = (sessions || []).map(s => ({ label: s.title || s.id, hint: `${agentName(s.agent)}, ${s.when}`, run: () => act("sessionOpen", { agent: s.agent, id: s.id }) }));
   results = all.filter(row => words.every(word => (row.label + " " + row.hint).toLowerCase().includes(word))).slice(0, 60);
   at = 0;
   drawResults();
@@ -470,14 +492,15 @@ function choose(i) {
 }
 function openPalette(waiting = "") {
   for (const id of sheets) if ($(id).open) $(id).close();
-  if (!waiting) sessions = null;
   $("palette-input").value = "";
   if (!$("palette").open) $("palette").showModal();
-  if (waiting) { results = []; $("palette-list").replaceChildren(el("p", { textContent: waiting })); } else search();
+  results = [];
+  $("palette-list").replaceChildren(el("p", { textContent: waiting || "Loading sessions" }));
   $("palette-input").focus();
 }
 $("palette-input").oninput = search;
 $("palette-input").onkeydown = event => {
+  if (event.isComposing || event.keyCode === 229) return;
   const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
   if (step && results.length) { event.preventDefault(); at = (at + step + results.length) % results.length; drawResults(); }
   if (event.key === "Enter") { event.preventDefault(); choose(at); }
@@ -621,10 +644,11 @@ function letterOf(event) {
   return (event.keyCode >= 65 && event.keyCode <= 90 ? String.fromCharCode(event.keyCode) : event.code.slice(-1)).toLowerCase();
 }
 document.addEventListener("keydown", event => {
+  const modalOpen = Boolean(document.querySelector("dialog[open]"));
   if (event.isComposing || event.defaultPrevented) return;
   // Control moves the caret and edits text on macOS, so it only runs the two shortcuts macOS keeps for itself on Command.
   const mod = event.metaKey || (event.ctrlKey && (!macKeys || backquote(event) || event.key.toLowerCase() === "m"));
-  if (document.querySelector("dialog[open]") && !(mod && event.key.toLowerCase() === "p")) return;
+  if (modalOpen && !(mod && event.key.toLowerCase() === "p")) return;
   if (event.metaKey && macKeys && (backquote(event) || event.key.toLowerCase() === "m")) return;
   if (mod && backquote(event)) { event.preventDefault(); showTerminal(); return; }
   if ($("term").contains(document.activeElement)) return;
@@ -639,12 +663,12 @@ document.addEventListener("keydown", event => {
     if (button) { event.preventDefault(); button.click(); }
     return;
   }
-  if (mod && event.shiftKey && event.key.toLowerCase() === "b" && chat()) { event.preventDefault(); $("toggle-panel").click(); return; }
+  if (mod && event.shiftKey && event.key.toLowerCase() === "b" && !modalOpen && chat()) { event.preventDefault(); $("toggle-panel").click(); return; }
   if (!mod || event.altKey || event.shiftKey) return;
-  const run = { p: () => $("found-window").open ? $("found-window").close() : $("palette").open ? $("palette").close() : document.querySelector("dialog[open]") || focusFind(), n: () => newChat(), o: () => send("chooseProject"),
+  const run = { p: () => $("found-window").open ? $("found-window").close() : $("palette").open ? $("palette").close() : modalOpen || focusFind(), n: () => newChat(), o: () => send("chooseProject"),
     b: toggleSide, ",": openSettings, u: openUsage, i: () => chat() && openIssues(), k: () => chat() && openSkills(), r: openRecap, j: () => chat() && showNotes(),
     d: () => chat() && showDiff(), m: () => chat() && togglePicker() }[event.key.toLowerCase()];
-  if (!run || (document.querySelector("dialog[open]") && event.key.toLowerCase() !== "p")) return;
+  if (!run || (modalOpen && event.key.toLowerCase() !== "p")) return;
   event.preventDefault();
   run();
 });
@@ -726,7 +750,7 @@ window.receive = message => {
       if (here && !stopped) { agentUrl = message.data; if (agentPage) browserTab(true, false); }
       break;
     case "webUrl": if (here) { $("web-pick").disabled = false; const item = chat(); if (item) item.preview_url = message.data; if (!agentPage && document.activeElement !== $("url")) $("url").value = message.data; } break;
-    case "previewLog": $("serve-log").textContent = ($("serve-log").textContent + message.data).slice(-600); break;
+    case "previewLog": if (here) $("serve-log").textContent = ($("serve-log").textContent + message.data).slice(-600); break;
     case "learned": learned.set(message.key, [...(learned.get(message.key) || []), data()]); drawLearn(); break;
     case "habit": habits.set(message.key, data()); drawHabit(); break;
     case "habitPrompt": if (here) { setInput(data()); } break;
@@ -768,26 +792,32 @@ window.receive = message => {
     case "notice": if (message.data && message.data !== "Open a folder to start." && message.data !== "Refreshed Git diff.") notice(message.data); break;
     case "models": { const next = data(); catalogs.set(next.provider, next); if (chat()?.provider === next.provider) drawPicker(chat()); break; }
     case "commands": if (here) { commands = data(); if ($("found-window").open) drawFound(searchChats); if ($("skills").open) drawSkills(); } break;
-    case "mentionResults": if (here && wordAt()) { picked = 0; showSuggest(data().map(file => ({ label: file, file }))); } break;
+    case "mentionResults": if (here && wordAt()?.[1] === lastMentionQuery) { picked = 0; showSuggest(data().map(file => ({ label: file, file }))); } break;
     case "gitBadge": gits.set(message.key, data()); if (here && chat()) drawUnder(chat()); break;
     case "sessions": sessions = data().sessions || []; if ($("palette").open) search(); break;
     case "remoteLog": if (here) remoteText += message.data; break;
     case "remoteDone": if (here) { notice(remoteText.trim().split("\n").at(-1) || "Done"); remoteText = ""; } break;
     case "terminalReady": if (here) { shell(message.key); showShell(); } break;
     case "terminal": shell(message.key).term.write(Uint8Array.from(atob(message.data), c => c.charCodeAt(0))); syncHidden(); break;
-    case "terminalExit": { const item = shells.get(message.key); if (item) { item.term.dispose(); item.node.remove(); shells.delete(message.key); } if (here) showTerminal(false); break; }
+    case "terminalExit": { const item = shells.get(message.key); if (item) { item.ro?.disconnect(); item.term.dispose(); item.node.remove(); shells.delete(message.key); } if (here) showTerminal(false); break; }
   }
 };
-function syncHidden() { for (const [key, item] of shells) item.node.hidden = key !== model.selected; }
+function syncHidden() {
+  for (const [key, item] of shells) {
+    const hide = key !== model.selected;
+    if (item.node.hidden !== hide) item.node.hidden = hide;
+  }
+}
 
 /* Use the same approval IDs and queue order as the main composer. */
-let inbox = [], inboxKey = "";
+let inbox = [], inboxKey = "", inboxCount = -1;
 $("open-inbox").onclick = () => showPanel("inbox");
 function drawInbox() {
   const count = inbox.reduce((sum, entry) => sum + entry.count, 0);
-  const label = count ? "Approvals · " + count : "Approvals";
-  if ($("open-inbox").textContent !== label || !$("open-inbox").querySelector("svg"))
-    $("open-inbox").replaceChildren(svg("inbox"), label);
+  if (inboxCount !== count) {
+    inboxCount = count;
+    $("open-inbox").replaceChildren(svg("inbox"), count ? "Approvals · " + count : "Approvals");
+  }
   if ($("inbox").hidden) return;
   const key = JSON.stringify([inbox, model.projects.map(p => [nameOf(p), projectName(p)])]);
   if (inboxKey === key) return;
@@ -829,14 +859,14 @@ function drawPoints() {
 }
 
 /* The second composer always targets its displayed chat, independent of selection. */
-let splitKey = "", splitFrame = 0, splitGroups = [], splitShown = "", splitOwner = "";
+let splitKey = "", splitFrame = 0, splitGroups = [], splitShown = "", splitOwner = "", splitOptionsKey = "";
 const splitDrafts = new Map();
 dropdown($("split-select"));
 $("split-select").onchange = () => { splitKey = $("split-select").value; drawSplit(); };
 $("swap-chat").onclick = () => select(splitKey);
 $("split-input").oninput = () => splitDrafts.set(splitKey, $("split-input").value);
 $("split-input").onkeydown = event => {
-  if (event.isComposing || event.key !== "Enter" || event.shiftKey) return;
+  if (event.isComposing || event.keyCode === 229 || event.key !== "Enter" || event.shiftKey) return;
   if (model.prefs.send_ctrl && !event.ctrlKey && !event.metaKey) return;
   event.preventDefault();
   $("split-form").requestSubmit();
@@ -852,8 +882,9 @@ $("split-form").onsubmit = event => {
 };
 function openSplit(item) {
   if (item && idOf(item) !== model.selected) splitKey = idOf(item);
+  const wasOpen = !$("rpanel").hidden && !$("split-chat").hidden;
   showPanel("split-chat");
-  drawSplit();
+  if (wasOpen) drawSplit();
 }
 function scheduleSplit() {
   if (!splitFrame) splitFrame = requestAnimationFrame(() => { splitFrame = 0; if (!$("split-chat").hidden) drawSplitLog(); });
@@ -865,8 +896,13 @@ function drawSplit() {
   splitOwner = model.selected;
   if (!others.some(p => idOf(p) === splitKey)) splitKey = others.length ? idOf(others[0]) : "";
   const choice = $("split-select");
-  choice.replaceChildren(...others.map(p => el("option", { value: idOf(p), textContent: projectName(p) + " / " + nameOf(p) + (busy(p) ? " · " + (p.waiting ? "Needs you" : "Working") : "") })));
-  choice.value = splitKey;
+  const rows = others.map(p => [idOf(p), projectName(p) + " / " + nameOf(p) + (busy(p) ? " · " + (p.waiting ? "Needs you" : "Working") : "")]);
+  const nextOpts = JSON.stringify(rows);
+  if (splitOptionsKey !== nextOpts) {
+    splitOptionsKey = nextOpts;
+    choice.replaceChildren(...rows.map(([value, textContent]) => el("option", { value, textContent })));
+  }
+  if (choice.value !== splitKey) choice.value = splitKey;
   $("swap-chat").disabled = choice.disabled = $("split-form").hidden = !splitKey;
   if (splitShown !== splitKey) $("split-input").value = splitDrafts.get(splitKey) || "";
   drawSplitLog();
@@ -878,7 +914,7 @@ function drawSplitLog() {
   if (!item) { log.textContent = "Open another chat to see both conversations."; return; }
   const follow = changed || log.scrollHeight - log.clientHeight - log.scrollTop < 80;
   const next = groupsOf(item);
-  next.forEach((group, i) => drawGroup(group, splitGroups[i]));
+  next.forEach((group, i) => drawGroup(group, splitGroups[i], false, item.root, idOf(item)));
   if (changed || !next.length || next.length !== splitGroups.length || next.some((g, i) => g.node !== splitGroups[i]?.node)) {
     log.replaceChildren(...next.map(g => g.node));
     if (!next.length) log.textContent = "Start a conversation below.";
