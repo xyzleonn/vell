@@ -347,7 +347,7 @@ function shell(key) {
   term.loadAddon(fit);
   term.open(node);
   // Only the shortcut that closes the terminal is taken from the shell.
-  term.attachCustomKeyEventHandler(event => !(event.ctrlKey && event.code === "Backquote"));
+  term.attachCustomKeyEventHandler(event => !(event.ctrlKey && backquote(event)));
   term.onData(data => send("terminalInput", { key, tab: "1", data }));
   term.onResize(({ rows, cols }) => send("terminalResize", { key, tab: "1", rows, cols }));
   const item = { term, fit, node };
@@ -494,7 +494,7 @@ function shortcutHint(hint) {
   if (!document.documentElement.classList.contains("mac-window")) return hint;
   // Command-M and Command-backtick belong to the macOS window manager.
   if (hint === "Ctrl M" || hint === "Ctrl `") return hint.replace("Ctrl ", "⌃ ");
-  return hint.replace(/^Ctrl Shift /, "⇧⌘ ").replace(/^Ctrl /, "⌘ ").replaceAll("Alt ", "⌥ ");
+  return hint.replace(/^Ctrl Shift /, "⇧⌘ ").replace(/^Ctrl /, "⌘ ").replaceAll("Alt ", "⌥⌘ ");
 }
 $("folder-key").textContent = shortcutHint("Ctrl O");
 if (document.documentElement.classList.contains("mac-window")) {
@@ -613,20 +613,30 @@ for (const node of $("settings").querySelectorAll("select")) dropdown(node, { en
 dropdown($("scope"));
 
 /* Shortcuts */
+const macKeys = document.documentElement.classList.contains("mac-window");
+// Some layouts have the ` character on another key than the one that carries its code.
+function backquote(event) { return event.code === "Backquote" || event.key === "`"; }
+// Option changes the character on macOS. The key code still names the letter, except where Option makes a dead key.
+function letterOf(event) {
+  if (!macKeys) return event.key.toLowerCase();
+  return (event.keyCode >= 65 && event.keyCode <= 90 ? String.fromCharCode(event.keyCode) : event.code.slice(-1)).toLowerCase();
+}
 document.addEventListener("keydown", event => {
   if (event.isComposing || event.defaultPrevented) return;
-  const mod = event.ctrlKey || event.metaKey;
+  // Control moves the caret and edits text on macOS, so it only runs the two shortcuts macOS keeps for itself on Command.
+  const mod = event.metaKey || (event.ctrlKey && (!macKeys || backquote(event) || event.key.toLowerCase() === "m"));
   if (document.querySelector("dialog[open]") && !(mod && event.key.toLowerCase() === "p")) return;
-  if (event.metaKey && document.documentElement.classList.contains("mac-window") && (event.code === "Backquote" || event.key.toLowerCase() === "m")) return;
-  if (mod && event.code === "Backquote") { event.preventDefault(); showTerminal(); return; }
+  if (event.metaKey && macKeys && (backquote(event) || event.key.toLowerCase() === "m")) return;
+  if (mod && backquote(event)) { event.preventDefault(); showTerminal(); return; }
   if ($("term").contains(document.activeElement)) return;
   if (event.key === "Escape" && voice === "recording") { send("voiceCancel"); return; }
   if (event.key === "Escape" && !$("meter-more").hidden) { openMeter(false); $("input").focus(); return; }
   if (event.key === "Escape" && !$("effort-pop").hidden) { toggleEffort(false); $("input").focus(); return; }
   if (event.key === "Escape" && !$("picker").hidden) { togglePicker(false); $("input").focus(); return; }
-  if (event.altKey && !mod && approval && !$("rpanel").contains(event.target)) {
+  // Option alone types characters on macOS, even dead keys such as ~, so answering needs Command as well.
+  if (event.altKey && (macKeys ? event.metaKey : !mod) && approval && !$("rpanel").contains(event.target)) {
     const buttons = [...$("approval").querySelectorAll("div button")];
-    const button = { y: buttons[0], n: buttons.at(-1) }[event.key.toLowerCase()];
+    const button = { y: buttons[0], n: buttons.at(-1) }[letterOf(event)];
     if (button) { event.preventDefault(); button.click(); }
     return;
   }

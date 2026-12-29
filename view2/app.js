@@ -589,7 +589,7 @@ function drawApproval(next) {
   if (!approval) { box.replaceChildren(); return; }
   const id = approval.id || "";
   const buttons = (approval.options || []).map((option, at) => el("button", {
-    type: "button", className: at ? "" : "primary", textContent: option.label, title: at === 0 ? "Alt+Y" : at === approval.options.length - 1 ? "Alt+N" : "",
+    type: "button", className: at ? "" : "primary", textContent: option.label, title: at === 0 ? shortcutHint("Alt Y") : at === approval.options.length - 1 ? shortcutHint("Alt N") : "",
     onclick: () => { buttons.forEach(b => { b.disabled = true; }); act("approvalDecision", { data: option.value, id }); }
   }));
   box.replaceChildren(el("pre", { textContent: approval.title, tabIndex: 0 }), el("div", {}, ...buttons));

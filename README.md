@@ -29,6 +29,7 @@ Try asking the agent to explain how a feature works before making changes. When 
 | Toggle terminal | ⌃` | Ctrl+` |
 | Settings | ⌘, | Ctrl+, |
 | Review changes | ⌘D | Ctrl+D |
+| Allow or deny a request | ⌥⌘Y, ⌥⌘N | Alt+Y, Alt+N |
 
 Search works with the sidebar closed. Scroll or use ↑ and ↓ to browse, press Enter to select, or Esc to return to the conversation.
 
