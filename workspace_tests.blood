@@ -1927,13 +1927,18 @@ test "every tool call has a result before the next question" {
 }
 
 test "compacting by hand leaves messages that fit the window alone" {
-    let msgs = read_turns(6)
-    msgs[1].content = "TASK ${"w".repeat(3000)} END"
-    let answer = "ANSWER ${"v".repeat(3000)} END"
-    msgs.push(LocalMessage { role: "assistant", content: answer.clone() })
-    assert fold_local_messages(mut msgs, 2048, local_tools_json_for(false, [], true))
-    assert msgs[1].content.ends_with("w END") && !msgs[1].content.contains("left out")
-    assert msgs[msgs.len() - 1].content == answer
+    provide { Desktop } {
+        let project = Project { root: "/a", id: "/a", provider: "api:x" }
+        let run = Connection { local_messages: read_turns(6) }
+        run.local_messages[1].content = "TASK ${"w".repeat(3000)} END"
+        let answer = "ANSWER ${"v".repeat(3000)} END"
+        run.local_messages.push(LocalMessage { role: "assistant", content: answer.clone() })
+        compact_context(mut project, mut run, [])
+        let msgs = run.local_messages
+        assert project.messages[0].text == "Local context compacted."
+        assert msgs[1].content.ends_with("w END") && !msgs[1].content.contains("left out")
+        assert msgs[msgs.len() - 1].content == answer
+    }
 }
 
 test "files written in a row fit the window and stay valid calls" {
