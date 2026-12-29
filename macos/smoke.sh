@@ -93,6 +93,8 @@ if (document.querySelector("#ptabs")) setTimeout(async () => {
   // A shortcut takes the keyboard to the shell. A chat switch does not.
   showPanel("diff");
   $("panel-tab-diff").focus();
+  const tab = getComputedStyle($("panel-tab-diff"));
+  check("open tab has no bar or stripe", tab.boxShadow === "none" && tab.backgroundColor === "rgba(0, 0, 0, 0)");
   key("`", { code: "Backquote", ctrlKey: true });
   await frame();
   check("terminal shortcut from a tab", $("term").contains(document.activeElement));
