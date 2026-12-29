@@ -146,17 +146,24 @@ setTimeout(() => {
 },4500);
 })();
 JS
+clang -dynamiclib -fobjc-arc -framework Cocoa -o "$tmp/window.dylib" macos/test_window.m
 python3 - "$tmp" "$exe" "$view" <<'PY'
-import subprocess,sys,pathlib
+import os,subprocess,sys,pathlib
 root=pathlib.Path(sys.argv[1])
 exe=sys.argv[2]
+env=dict(os.environ,DYLD_INSERT_LIBRARIES=str(root/'window.dylib'))
 for args in [[root/'fixture'],[]]:
     if not args and sys.argv[3]=='view2':
         with (root/'view/tools.js').open('a') as js:
             js.write('\nwindow.restoring = true;\n')
-    res=subprocess.run([exe,root/'view',*args],timeout=15,check=True,stdout=subprocess.PIPE)
+    res=subprocess.run([exe,root/'view',*args],timeout=15,check=True,stdout=subprocess.PIPE,env=env)
     print(res.stdout)
     assert b'PROJECT_OK' in res.stdout
     if sys.argv[3]=='view2':
         assert (root/'state/blood-workspace-2/workspace.json').exists()
+# The plain view, without the script above that quits by itself.
+res=subprocess.run([exe,sys.argv[3],root/'fixture'],timeout=15,check=True,stdout=subprocess.PIPE,
+    env=dict(env,BLOOD_WORKSPACE_SMOKE_QUIT='1'))
+print(res.stdout)
+assert b'QUIT_OK' in res.stdout
 PY

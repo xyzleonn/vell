@@ -64,6 +64,8 @@ static void update_header(void) {
     close_workspace();
     return NSTerminateCancel;
 }
+// The Dock, a logout and a restart ask with this event. The cancel above would stop them, so accept it here.
+- (void)quitEvent:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply { close_workspace(); }
 - (void)webView:(WKWebView *)view decidePolicyForNavigationAction:(WKNavigationAction *)action
  decisionHandler:(void (^)(WKNavigationActionPolicy))reply {
     NSURL *url = action.request.URL;
@@ -153,6 +155,8 @@ int32_t bw_init(const char *directory, size_t length) {
             @[@"Copy",@"copy:",@"c"], @[@"Paste",@"paste:",@"v"], @[@"Select All",@"selectAll:",@"a"]]);
         menu(@"Window", @[@[@"Close",@"performClose:",@"w"], @[@"Minimize",@"performMiniaturize:",@"m"]]);
         [NSApp finishLaunching];
+        [NSAppleEventManager.sharedAppleEventManager setEventHandler:desktop andSelector:@selector(quitEvent:reply:)
+            forEventClass:kCoreEventClass andEventID:kAEQuitApplication];
         if (view2 && !getenv("BLOOD_WORKSPACE_STATE")) {
             NSString *parent = NSProcessInfo.processInfo.environment[@"XDG_STATE_HOME"];
             if (!parent.length) parent = [NSHomeDirectory() stringByAppendingPathComponent:@".local/state"];
