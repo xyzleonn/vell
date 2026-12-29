@@ -7,8 +7,10 @@
 </p>
 
 <p align="center">
-  <a href="#macos">macOS</a> · <a href="#linux">Linux</a> · <a href="#first-project">First project</a> · <a href="#usage">Usage</a> · <a href="#development">Development</a>
+  <a href="#macos">macOS</a> · <a href="#linux">Linux</a> · <a href="#first-project">First project</a> · <a href="#usage">Usage</a> · <a href="#beta">Beta</a> · <a href="#development">Development</a>
 </p>
+
+> Vell is in beta. Read [what that means for you](#beta) before you rely on it.
 
 ![Vell on macOS with the command palette open over the Atlas sample project](assets/vell-search.png)
 
@@ -142,6 +144,25 @@ Vell keeps its state in `~/.local/state/blood-workspace-2` by default. Older Vie
 **Agent browsing** is controlled under **Settings → Chat**. On macOS, the agent has its own temporary browser session, separate from your preview. The Browser panel lets you watch or stop its actions.
 
 **Remote control** starts off. Enable it under **Settings → General** to serve the companion interface on `127.0.0.1:8787`. For another device, use a private HTTPS tunnel such as Tailscale Serve and the password shown in Settings. Keep the service off the public internet. Signed-in clients can read chats, submit prompts and approve actions. Quitting Vell stops the server.
+
+## Beta
+
+The version is under **Settings → General → Updates**. This beta is for people who build Vell from source, and its updates follow the `main` branch.
+
+- **Platforms:** Macs with Apple Silicon, and Linux. There is no Intel Mac or Windows version and no app to download.
+- **Tested:** CI builds Vell on Linux and runs the engine, server and interface tests there. There is no CI for the Mac app yet; its tests are run by hand. All automated tests use stand-ins for the agents, not real accounts.
+- **Not tested yet:** VoiceOver, and dictation with a real microphone on macOS.
+- **Agents act on your files.** Use Git, review changes and start with **Ask before everything** in projects you care about.
+
+**Back up your chats and settings** before you update. Quit Vell first, then copy its folder:
+
+```sh
+cp -R "$HOME/.local/state/blood-workspace-2" "$HOME/vell-backup-$(date +%Y-%m-%d-%H%M%S)"
+```
+
+The copy holds your chats and any API keys you saved in Vell, so do not share it. To go back, quit Vell and put the copy in place of the original folder.
+
+**Found a bug?** [Open an issue](https://github.com/xyzleonn/vell/issues) with the Vell version, your macOS or Linux version, the agent you used and the steps. Remove API keys, private code and personal paths from logs and screenshots first.
 
 ## Development
 
