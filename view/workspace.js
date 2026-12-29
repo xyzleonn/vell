@@ -19,7 +19,7 @@ const defaultEfforts = {
 };
 const apiPresets = {
   openai: { label: "OpenAI API", protocol: "openai", base_url: "https://api.openai.com/v1", model: "gpt-4o-mini", api_key_env: "OPENAI_API_KEY" },
-  anthropic: { label: "Anthropic API", protocol: "anthropic", base_url: "https://api.anthropic.com", model: "claude-sonnet-4-5", api_key_env: "ANTHROPIC_API_KEY" },
+  anthropic: { label: "Anthropic API", protocol: "anthropic", base_url: "https://api.anthropic.com", model: "claude-sonnet-5-6", api_key_env: "ANTHROPIC_API_KEY" },
   gemini: { label: "Gemini API", protocol: "gemini", base_url: "https://generativelanguage.googleapis.com", model: "gemini-2.5-flash", api_key_env: "GEMINI_API_KEY" },
   openrouter: { label: "OpenRouter", protocol: "openai", base_url: "https://openrouter.ai/api/v1", model: "openai/gpt-4o-mini", api_key_env: "OPENROUTER_API_KEY", agentic: false, context_limit: 0, timeout_sec: 180, max_tool_steps: 16 },
   llamacpp: { label: "llama.cpp (local)", protocol: "openai", base_url: "http://127.0.0.1:8080/v1", model: "local-model", api_key_env: "", agentic: true, context_limit: 0, timeout_sec: 900, max_tool_steps: 24 },
