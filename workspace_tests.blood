@@ -485,7 +485,7 @@ test "Codex historical tokens and current account quotas use separate inputs" {
 }
 
 test "Antigravity account usage preserves groups and converts remaining quota" {
-    let result = "{\"status\":\"SUCCESS\",\"command\":{\"name\":\"usage\",\"data\":{\"groups\":[{\"name\":\"Gemini Models\",\"buckets\":[{\"name\":\"Remaining\",\"window\":\"5h\",\"remaining_fraction\":1},{\"name\":\"Remaining\",\"window\":\"weekly\",\"remaining_fraction\":0.172}]},{\"name\":\"Claude and GPT models\",\"buckets\":[{\"name\":\"Remaining\",\"window\":\"5h\",\"remaining_fraction\":0,\"reset_time\":\"2026-12-27T18:00:00Z\"},{\"name\":\"Unknown\"}]}]}}}"
+    let result = "{\"status\":\"SUCCESS\",\"command\":{\"name\":\"usage\",\"data\":{\"groups\":[{\"name\":\"Gemini Models\",\"buckets\":[{\"name\":\"Remaining\",\"window\":\"weekly\",\"remaining_fraction\":0.172},{\"name\":\"Remaining\",\"window\":\"5h\",\"remaining_fraction\":1}]},{\"name\":\"Claude and GPT models\",\"buckets\":[{\"name\":\"Remaining\",\"window\":\"5h\",\"remaining_fraction\":0,\"reset_time\":\"2026-12-27T18:00:00Z\"},{\"name\":\"Unknown\"}]}]}}}"
     let quotas = parse_antigravity_quota(result)
     assert quotas.len() == 3
     assert quotas[0].used_pct == 0

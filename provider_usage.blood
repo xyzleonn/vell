@@ -35,22 +35,26 @@ priv fn parse_antigravity_quota(raw: str) -> Vec<ProviderQuota> {
     let groups = field(field(command, "data"), "groups")
     while (groups.next_elem() ?? .None) is .Some(group) {
         let name = property(group, "name")
+        let weekly: Vec<ProviderQuota> = []
         let buckets = field(group, "buckets")
         while (buckets.next_elem() ?? .None) is .Some(bucket) {
             let fraction = field(bucket, "remaining_fraction").as_f64() ?? -1.0
             let label = property(bucket, "name")
             if fraction < 0.0 || fraction > 1.0 || label.is_empty() { continue }
-            let window = match property(bucket, "window") {
+            let period = property(bucket, "window")
+            let window = match period {
                 "5h" => "5-hour window"
                 "weekly" => "Weekly window"
                 _ => move label
             }
-            quotas.push(ProviderQuota {
+            let quota = ProviderQuota {
                 label: if name.is_empty() { move window } else { "$name · $window" },
                 used_pct: ((1.0 - fraction) * 100.0 + 0.5).to_i64(),
                 resets_iso: property(bucket, "reset_time")
-            })
+            }
+            if period == "weekly" { weekly.push(move quota) } else { quotas.push(move quota) }
         }
+        for quota in weekly { quotas.push(quota.clone()) }
     }
     quotas
 }
