@@ -413,6 +413,14 @@ async function smoke() {
   type("");
   const remoteImage = inline(el("p"), "![External](https://example.org/test.png)");
   check(!remoteImage.querySelector("img, button"), "External image became active");
+  const siblingFile = chat().root.replace(/\/[^/]+$/, "/b/main.txt");
+  const externalLink = inline(el("p"), `[main.txt](file://${siblingFile}#L1)`);
+  const externalBtn = externalLink.querySelector("button.link");
+  check(Boolean(externalBtn), "Absolute file:// link outside project was not clickable");
+  externalBtn.click();
+  await wait(() => !$("rpanel").hidden && !$("linked-file").hidden &&
+    $("linked-content").querySelector("textarea")?.value.includes("Original behavior."), "External file:// link did not open in File panel");
+  showPanel(null);
   const artifact = el("div", { className: "agent" });
   $("log").insertBefore(artifact, $("busy"));
   const demo = '```html\n<button onclick="parent.postMessage(42, &quot;*&quot;)">Run</button><script>document.querySelector("button").click()</script>';

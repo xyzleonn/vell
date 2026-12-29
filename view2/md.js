@@ -10,14 +10,15 @@ function el(tag, props = {}, ...children) {
 const inlineRe = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|!?\[([^\]\n]*)\]\(([^)\s]+)\)/g;
 function inline(parent, text, ownerRoot = chat()?.root, chatKey = "", artifacts = false) {
   let last = 0;
-  const root = ownerRoot ? ownerRoot + "/" : "";
+  const root = ownerRoot ? ownerRoot.replace(/\/+$/, "") + "/" : "";
   for (const m of text.matchAll(inlineRe)) {
     parent.append(text.slice(last, m.index));
     if (m[1] !== undefined) parent.append(el("code", { textContent: m[1] }));
     else if (m[2] !== undefined) parent.append(inline(el("strong"), m[2], ownerRoot, chatKey, artifacts));
     else {
       const target = m[4];
-      if (/^https?:\/\//i.test(target)) {
+      const isImage = m[0].startsWith("![");
+      if (!isImage && /^https?:\/\//i.test(target)) {
         parent.append(el("button", { type: "button", className: "link", title: target,
           textContent: m[3] || target, onclick: () => {
             showPanel("browser");
@@ -28,16 +29,24 @@ function inline(parent, text, ownerRoot = chat()?.root, chatKey = "", artifacts 
         last = m.index + m[0].length;
         continue;
       }
-      const line = Number(target.match(/#L(\d+)/)?.[1]) || 0;
-      let path = target.split(/[?#]/)[0].replace(/^file:\/\/\//, "/");
+      let path = target.split(/[?#]/)[0].replace(/^file:\/\/(?:localhost)?\//i, "/");
+      let line = Number(target.match(/#L(\d+)/)?.[1]) || 0;
+      if (!line) {
+        const suffix = path.match(/:(\d+)$/);
+        if (suffix) { line = Number(suffix[1]); path = path.slice(0, -suffix[0].length); }
+      }
       try { path = decodeURIComponent(path); } catch {}
       if (root && path.startsWith(root)) path = path.slice(root.length);
+      const safeSegments = path && !/[\\\x00-\x1f]/.test(path) && !path.split("/").some(part => ["..", ".git"].includes(part));
       if (artifacts && artifactPath(path)) {
         parent.append(artifactCard(path.replace(/^(?:\.\/)+/, ""), null));
-      } else if (path && !/^(?:\/|[\w+.-]+:)/i.test(path) && !/[\\\x00-\x1f]/.test(path) && !path.split("/").some(part => ["..", ".git"].includes(part))) {
+      } else if (safeSegments && !/^(?:\/|[\w+.-]+:)/i.test(path)) {
         const clean = path.replace(/^(?:\.\/)+/, "");
         parent.append(el("button", { type: "button", className: "link", title: path,
-          textContent: m[3] || path, onclick: () => m[0].startsWith("![") ? openWorkspaceFiles(clean, 0, chatKey) : openLinkedFile(clean, line) }));
+          textContent: m[3] || path, onclick: () => isImage ? openWorkspaceFiles(clean, 0, chatKey) : openLinkedFile(clean, line) }));
+      } else if (safeSegments && path.startsWith("/")) {
+        parent.append(el("button", { type: "button", className: "link", title: path,
+          textContent: m[3] || path, onclick: () => openLinkedFile(path, line) }));
       } else parent.append(inline(el("span", { className: "link", title: m[4] }), m[3] || m[4], ownerRoot, chatKey, artifacts));
     }
     last = m.index + m[0].length;

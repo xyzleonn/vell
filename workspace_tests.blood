@@ -2198,3 +2198,21 @@ test "archiveChat field defaults and SSH allowlist" {
     assert !p.chat_archived
     assert ssh_allowed("archiveChat")
 }
+
+test "linked_path resolves external absolute files and rejects git or traversal" {
+    provide { Desktop, std.sys.Host } {
+        let root = "/tmp/vell-linked-path-root"
+        let other = "/tmp/vell-linked-path-other"
+        std.sys.Fs.make_dir_all(root)?
+        std.sys.Fs.make_dir_all(other)?
+        std.sys.Fs.write("$other/README.md", std.bytes.of_str("hello linked"))?
+        let resolved = linked_path(root, "$other/README.md")
+        assert resolved == "$other/README.md"
+        assert read_resolved(resolved) is .Some(body) && body == "hello linked"
+        assert source_path(root, "$other/README.md").is_empty()
+        assert linked_path(root, "$other/../vell-linked-path-other/README.md").is_empty()
+        assert linked_path(root, "$other/.git/config").is_empty()
+        std.sys.Fs.remove_tree(other)?
+        std.sys.Fs.remove_tree(root)?
+    }
+}

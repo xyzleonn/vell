@@ -452,12 +452,13 @@ function openLinkedFile(path, line) {
   $("linked-path").textContent = path;
   $("linked-content").textContent = "Loading…";
   showPanel("linked-file");
-  act("workspaceRead", { path, preview: true });
+  act("workspaceRead", { path, preview: true, linked: true });
 }
 function receiveFile(message) {
   if (linkedFile?.key === message.key && linkedFile.path === message.tab) {
     const body = $("linked-content");
-    if (message.kind === "fileImage") body.replaceChildren(imageButton(message.data, message.tab));
+    if (message.kind === "fileError") body.textContent = message.data;
+    else if (message.kind === "fileImage") body.replaceChildren(imageButton(message.data, message.tab));
     else {
       const text = el("textarea", { readOnly: true, value: message.data, ariaLabel: message.tab });
       body.replaceChildren(text);

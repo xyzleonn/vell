@@ -26,6 +26,19 @@ priv fn source_path(root: str, path: str) -> str needs { Desktop } {
     ""
 }
 
+priv fn linked_path(root: str, path: str) -> str needs { Desktop } {
+    if !path.starts_with("/") { return source_path(root, path) }
+    if path.contains("\u{0}") || path.contains("\\") || path.contains("/../") || path.ends_with("/..") ||
+        path.contains("/.git/") || path.ends_with("/.git") {
+        return ""
+    }
+    let full = resolve(path)
+    if !full.is_empty() && !full.contains("/.git/") && !full.ends_with("/.git") && kind(full) == 2 {
+        return move full
+    }
+    ""
+}
+
 priv fn read_resolved(full: str) -> Option<str> needs { std.sys.Fs } {
     let stat = try { std.sys.Fs.stat(full)? } catch { std.sys.IoError { .. } => return .None }
     if stat.len > MAX_FILE { return .None }
@@ -702,15 +715,16 @@ priv fn workspace_file(mut app: App, index: u64, request: std.json.Cursor, save:
     }
     if !save {
         let artifact = request.bool_or("artifact", false) ?? false
+        let linked = !artifact && (request.bool_or("linked", false) ?? false)
         let mime = if artifact { artifact_mime(path) } else { image_mime(path) }
         if artifact && (mime.is_empty() || property(request, "chat") != target.root) {
             emit_terminal("artifactError", target, "Unsupported preview.")
             return
         }
+        let full = if linked { linked_path(root, path) } else { source_path(root, path) }
         if !mime.is_empty() && (artifact || (request.bool_or("preview", false) ?? false)) {
-            let full = source_path(root, path)
             let stat = try { std.sys.Fs.stat(full)? } catch {
-                std.sys.IoError { .. } => { emit_terminal(if artifact { "artifactError" } else { "fileError" }, target, "File unavailable in this project."); return }
+                std.sys.IoError { .. } => { emit_terminal(if artifact { "artifactError" } else { "fileError" }, target, if linked { "File unavailable." } else { "File unavailable in this project." }); return }
             }
             if stat.len > 0 && stat.len <= 8388608 {
                 let buffer = Vec.filled<u8>(4 * ((stat.len + 2) / 3) + 1, 0)
@@ -724,9 +738,9 @@ priv fn workspace_file(mut app: App, index: u64, request: std.json.Cursor, save:
             emit_terminal(if artifact { "artifactError" } else { "fileError" }, target, "Cannot open file. Maximum size is 8 MiB.")
             return
         }
-        if read_source(root, path) is .Some(body) {
+        if !full.is_empty() && read_resolved(full) is .Some(body) {
             emit_terminal("fileLoaded", target, body)
-        } else { emit_terminal("fileError", target, "Open an existing text file under 384 KB inside this checkout.") }
+        } else { emit_terminal("fileError", target, if linked { "Open an existing text file under 384 KB." } else { "Open an existing text file under 384 KB inside this checkout." }) }
         return
     }
     let body = property(request, "content")
