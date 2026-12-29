@@ -20,6 +20,7 @@ cat >> "$tmp/view/$script" <<'JS'
 ;(() => {
 let output = "";
 let controls = false;
+const failed = [];
 const receiveOriginal = window.receive;
 window.receive = m => {
   if (m.kind === "terminalReady")
@@ -82,9 +83,65 @@ setTimeout(() => {
     send("terminalOpen",{tab:"1"});
   }
 },1000);
+if (document.querySelector("#ptabs")) setTimeout(async () => {
+  const check = (name, good) => { if (!good) failed.push(name); };
+  const frame = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  const key = (key, more) => document.activeElement.dispatchEvent(
+    new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more }));
+  check("thin chat frame", getComputedStyle($("composer")).borderTopWidth === "1px");
+
+  // A shortcut takes the keyboard to the shell. A chat switch does not.
+  showPanel("diff");
+  $("panel-tab-diff").focus();
+  key("`", { code: "Backquote", ctrlKey: true });
+  await frame();
+  check("terminal shortcut from a tab", $("term").contains(document.activeElement));
+  $("input").focus();
+  switchPanel();
+  await frame();
+  check("chat switch keeps the composer", document.activeElement === $("input"));
+  showPanel(null);
+  $("input").focus();
+  key("`", { code: "Equal", ctrlKey: true });
+  check("backtick on another key", !$("term").hidden);
+  showPanel(null);
+  $("input").focus();
+
+  key("k", { ctrlKey: true, code: "KeyK" });
+  check("Control-K edits text", !$("skills").open);
+  $("skills").close();
+
+  let answers = 0;
+  const ask = id => {
+    receive({ kind: "approval", key: model.selected, data: JSON.stringify({ id, title: "Run fixture?",
+      options: [{ label: "Allow", value: "allow" }, { label: "Deny", value: "deny" }] }) });
+    for (const button of $("approval").querySelectorAll("div button")) button.addEventListener("click", () => answers++);
+  };
+  ask("first");
+  key("\u00a5", { altKey: true, code: "KeyZ", keyCode: 89 });
+  check("Option alone types", answers === 0);
+  key("\u00a5", { altKey: true, metaKey: true, code: "KeyZ", keyCode: 89 });
+  check("Option-Command-Y allows", answers === 1);
+  ask("second");
+  key("~", { altKey: true, metaKey: true, code: "KeyN", keyCode: 192 });
+  check("Option-Command-N denies", answers === 2);
+  receive({ kind: "approval", key: model.selected, data: "{}" });
+
+  for (const id of ["github", "handoff"]) check("outside click closes " + id, !!$(id).onmousedown);
+  const root = document.documentElement;
+  const still = root.hasAttribute("data-still");
+  root.toggleAttribute("data-still", true);
+  check("reduced motion", getComputedStyle($("tasks"), "::details-content").transitionDuration === "0s");
+  root.toggleAttribute("data-still", still);
+
+  // The fixture has no repository, so this commit fails.
+  $("commit-text").value = "Keep this message";
+  $("commit").requestSubmit();
+}, 2700);
 setTimeout(() => {
-  const ok = controls && output.includes("MAC42") && document.body.innerText.includes("fixture");
-  send("testResult", {data:ok ? "PROJECT_OK" : JSON.stringify({controls,terminal:output.includes("MAC42"),project:document.body.innerText.includes("fixture")})});
+  if (document.querySelector("#ptabs") && $("commit-text").value !== "Keep this message") failed.push("failed commit keeps its message");
+  const ok = controls && !failed.length && output.includes("MAC42") && document.body.innerText.includes("fixture");
+  send("testResult", {data:ok ? "PROJECT_OK" : JSON.stringify({controls,failed,terminal:output.includes("MAC42"),project:document.body.innerText.includes("fixture")})});
   send("quit");
 },4500);
 })();
