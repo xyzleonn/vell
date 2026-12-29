@@ -179,11 +179,14 @@ python3 -m unittest tests.context_import_test tests.update_test tests.launcher_t
 python3 -I tests/test_web.py
 ```
 
-For macOS, run the engine tests and exercise the installed app with a disposable project.
+For macOS, run the engine tests and exercise a staged app with a disposable project and loopback provider.
 
 ```sh
 BLOOD_CC="$PWD/macos/cc" blood test
-./macos/smoke.sh "$HOME/Applications/Vell.app/Contents/MacOS/Vell" view2
+DESTDIR="$(mktemp -d)"
+DESTDIR="$DESTDIR" ./macos/build.sh view2
+./macos/smoke.sh "$DESTDIR/Vell.app/Contents/MacOS/Vell" view2
+python3 -I macos/test_agent_chat.py "$DESTDIR/Vell.app"
 ```
 
 The [Linux CI workflow](.github/workflows/ci.yml) builds the GTK host and exercises both interfaces under Xvfb.

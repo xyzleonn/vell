@@ -201,6 +201,7 @@ priv struct LocalSyncOutcome {
 /// "retry" or "out_of_steps" when the reply is a tool call printed as text, which never ran.
 fn local_reply_outcome(reply: str, step: u64, max_steps: u64) -> str {
     let text = reply.trim()
+    if text.is_empty() { return "empty" }
     if !text.ends_with("</tool_call>") || !text.contains("<function=") { return "answer" }
     if step < max_steps { "retry" } else { "out_of_steps" }
 }
@@ -274,13 +275,14 @@ priv fn run_local_agent_sync(
     let looking: u64 = 0
 
     let step: u64 = 0
+    let tools = if binding.agentic && binding.protocol == "openai" { local_tools_json_for(false, [], false) } else { "[]" }
     while step <= max_steps {
-        if compact_local_messages(mut messages, ctx_limit) {
+        if step == max_steps { tools = "[]" }
+        if compact_local_messages(mut messages, ctx_limit, tools) {
             log_line("[bloodline] compacted local context for window $ctx_limit")
             out.transcript.push("[compacted context]\n")
         }
-        let include_tools = binding.agentic && binding.protocol == "openai" && step < max_steps
-        let body = encode_local_request_body(model, messages, include_tools, false, false)
+        let body = encode_local_request_body(model, messages, tools, false)
         let reply = curl_json_post(work_root, url, binding, body, timeout_sec)
         // A server that ran out of GPU memory restarts and reloads the model; wait, then ask once more.
         if reply.is_none() && await_local_server(work_root, binding) {
@@ -302,6 +304,12 @@ priv fn run_local_agent_sync(
             return move out
         }
         let calls = normalize_local_tool_calls(mut scratch.local_sse_tool_calls, step + 1)
+        let outcome = local_reply_outcome(reply_text, step, max_steps)
+        if calls.is_empty() && outcome == "empty" {
+            out.transcript.push("Error: model returned an empty reply.\n")
+            out.steps = step
+            return move out
+        }
         messages.push(LocalMessage {
             role: "assistant",
             content: reply_text.clone(),
@@ -313,7 +321,6 @@ priv fn run_local_agent_sync(
             log_line(excerpt(reply_text, 1200))
         }
         if calls.is_empty() && binding.agentic {
-            let outcome = local_reply_outcome(reply_text, step, max_steps)
             if outcome == "retry" {
                 step += 1
                 out.steps = step

@@ -88,7 +88,6 @@ priv fn spawn_openai_stream_request(
 
     run.stage = "active"
     run.local_sse_text = ""
-    run.local_sse_thinking = ""
     run.local_sse_tool_calls.clear()
     run.local_sse_raw_fallback = ""
     run.local_sse_had_data = false
@@ -96,7 +95,6 @@ priv fn spawn_openai_stream_request(
     run.local_completion_tokens = 0
     run.local_cached_tokens = 0
     run.local_reported_usage = false
-    run.local_binding_id = binding.id.clone()
 
     let key = api_key_for_turn(project)
     if !spawn(key, project.root, "lines", move args) {
@@ -126,9 +124,8 @@ priv fn start_api_prompt(mut app: App, index: u64, binding: ApiBinding, stable: 
     let text = "$stable$question"
     let model = resolve_binding_model(app.saved.projects[index].model, binding)
     app.saved.projects[index].active_model = model.clone()
-    if app.saved.projects[index].stats.context_limit == 0 || app.saved.projects[index].stats.context_limit == 200000 {
-        app.saved.projects[index].stats.context_limit = binding_context_limit(binding)
-    }
+    // Switching providers initializes the generic API limit. Use the actual binding for every request.
+    app.saved.projects[index].stats.context_limit = binding_context_limit(binding)
 
     if binding.protocol == "openai" {
         if binding.agentic {
@@ -198,21 +195,20 @@ priv fn start_api_prompt(mut app: App, index: u64, binding: ApiBinding, stable: 
 }
 
 /// Parses one SSE line from an OpenAI-compatible streaming endpoint (llama-server, Ollama, OpenAI).
-/// Returns true if a visible text or thinking delta was emitted (streaming-only fast path).
-priv fn on_openai_sse_line(mut project: Project, mut run: Connection, raw_line: str) -> bool needs { Desktop } {
+priv fn on_openai_sse_line(mut project: Project, mut run: Connection, raw_line: str) needs { Desktop } {
     let line = raw_line.trim()
-    if line.is_empty() || line.starts_with(":") { return false }
+    if line.is_empty() || line.starts_with(":") { return }
     if !line.starts_with("data:") {
         if run.local_sse_raw_fallback.len() < 120000 {
             run.local_sse_raw_fallback.push(raw_line)
             run.local_sse_raw_fallback.push("\n")
         }
-        return false
+        return
     }
     let payload = strip_prefix(line, "data:").trim()
     if payload.is_empty() || payload == "[DONE]" {
         run.local_sse_had_data = true
-        return false
+        return
     }
     run.local_sse_had_data = true
     let bytes = std.bytes.of_str(payload)
@@ -222,27 +218,23 @@ priv fn on_openai_sse_line(mut project: Project, mut run: Connection, raw_line: 
         let shown = if !msg.is_empty() { "API error: $msg" } else { "API error: ${excerpt(payload, 400)}" }
         append_message(mut project, "status", shown)
         run.failure = true
-        return false
+        return
     }
     read_openai_usage(field(cursor, "usage"), mut run)
-    let streamed = false
     let choices = field(cursor, "choices")
     while (choices.next_elem() ?? .None) is .Some(choice) {
         let delta = field(choice, "delta")
         let reasoning = property(delta, "reasoning_content")
         if reasoning.is_empty() { reasoning = property(delta, "reasoning") }
         if !reasoning.is_empty() {
-            run.local_sse_thinking.push(reasoning)
             thinking_chunk(mut project, reasoning)
             emit_thinking_chunk(project, reasoning)
-            streamed = true
         }
         let content = property(delta, "content")
         if !content.is_empty() {
             run.local_sse_text.push(content)
             agent_chunk(mut project, content)
             emit_agent_chunk(project, content)
-            streamed = true
         }
         if (delta.get_field("tool_calls") ?? .None) is .Some(tcs) {
             let calls = tcs
@@ -266,7 +258,6 @@ priv fn on_openai_sse_line(mut project: Project, mut run: Connection, raw_line: 
             }
         }
     }
-    streamed
 }
 
 priv fn parse_openai_models_json(raw: str) -> Vec<ModelOption> {
@@ -324,7 +315,7 @@ priv fn probe_api_binding(mut app: App, provider: str) needs { Desktop, std.sys.
             Desktop.end_input(std.bytes.of_str(models_key))
         }
     }
-    if is_local_binding(binding) {
+    if is_local_binding(binding) && binding.context_limit == 0 {
         let props_key = "apiprops:${binding.id}"
         if !app.api_probes_active.contains(props_key) {
             let props_url = "${server_root_url(binding.base_url)}/props"
@@ -368,20 +359,16 @@ priv fn api_probe_event(mut app: App, ev: ApiProbeEvent) needs { Desktop, std.sy
     } else if ev.kind == "apiprops" {
         let n_ctx = parse_llama_props_ctx(raw)
         if n_ctx >= 2048 {
-            let changed = false
-            if binding_index(app.saved, ev.binding_id) is .Some(bidx) {
-                if app.saved.bindings[bidx].context_limit == 0 {
-                    app.saved.bindings[bidx].context_limit = n_ctx
-                    changed = true
-                }
-            }
+            let .Some(bidx) = binding_index(app.saved, ev.binding_id) else { return }
+            if app.saved.bindings[bidx].context_limit != 0 { return }
+            app.saved.bindings[bidx].context_limit = n_ctx
             let target_prov = "api:${ev.binding_id}"
             for proj in mut app.saved.projects {
                 if proj.provider == target_prov {
                     proj.stats.context_limit = n_ctx
                 }
             }
-            if changed { persist(app) }
+            persist(app)
         }
     }
 }
@@ -411,15 +398,21 @@ priv fn api_reply_usage(protocol: str, raw: str) -> Option<TurnUsage> {
     })
 }
 
-priv fn extract_api_reply(protocol: str, raw: str) -> str {
+priv struct ApiReply {
+    text: str = ""
+    error: str = ""
+}
+
+/// Keep provider errors separate from actual replies, even when the answer quotes an error.
+priv fn extract_api_reply(protocol: str, raw: str) -> ApiReply {
     let trimmed = raw.trim()
-    if trimmed.is_empty() { return "" }
+    if trimmed.is_empty() { return ApiReply { error: "API binding returned an empty reply." } }
     let bytes = std.bytes.of_str(trimmed)
     let cursor = std.json.Cursor.new(bytes)
     if (cursor.get_field("error") ?? .None) is .Some(err) {
         let msg = property(err, "message")
-        if !msg.is_empty() { return "API error: $msg" }
-        return "API error: ${excerpt(trimmed, 400)}"
+        if !msg.is_empty() { return ApiReply { error: "API error: $msg" } }
+        return ApiReply { error: "API binding reported an error without a message." }
     }
     match protocol {
         "anthropic" => {
@@ -429,7 +422,7 @@ priv fn extract_api_reply(protocol: str, raw: str) -> str {
                 let piece = property(block, "text")
                 if !piece.is_empty() { text.push(piece) }
             }
-            if !text.is_empty() { return move text }
+            if !text.trim().is_empty() { return ApiReply { text: move text } }
         }
         "gemini" => {
             let candidates = field(cursor, "candidates")
@@ -440,16 +433,16 @@ priv fn extract_api_reply(protocol: str, raw: str) -> str {
                     let piece = property(part, "text")
                     if !piece.is_empty() { text.push(piece) }
                 }
-                if !text.is_empty() { return move text }
+                if !text.trim().is_empty() { return ApiReply { text: move text } }
             }
         }
         _ => {
             let choices = field(cursor, "choices")
             while (choices.next_elem() ?? .None) is .Some(choice) {
                 let msg = property(field(choice, "message"), "content")
-                if !msg.is_empty() { return move msg }
+                if !msg.trim().is_empty() { return ApiReply { text: move msg } }
             }
         }
     }
-    excerpt(trimmed, 2400)
+    ApiReply { error: "API binding returned no usable text. Check the model and retry." }
 }

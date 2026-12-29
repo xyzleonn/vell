@@ -369,10 +369,12 @@ priv fn turn_lead(app: App, index: u64, text: str) -> TurnLead needs { std.sys.E
         let memory = app.saved.projects[home_index].memory.clone()
         if !memory.is_empty() { stable.push("<project-memory>\n$memory\n</project-memory>\n") }
     }
-    let rest = "${words_lead(app.saved, text, fresh)}${context_for_prompt(app, index)}"
+    let seen: Option<str> = if keeps_lead(app, provider) && (api || !fresh) { app.connections[index].lead_seen.clone() } else { .None }
+    // Agentic API chats keep their history locally without a CLI session ID.
+    let teach = fresh && !(api && seen.is_some() && !app.connections[index].local_messages.is_empty())
+    let rest = "${words_lead(app.saved, text, teach)}${context_for_prompt(app, index)}"
     // Claude Code only runs a command that opens the message. The memory follows with the next prompt.
     if provider == "claude" && is_slash_command(text) { return TurnLead { rest: "$chat$rest" } }
-    let seen: Option<str> = if keeps_lead(app, provider) && (api || !fresh) { app.connections[index].lead_seen.clone() } else { .None }
     trim_lead(seen, stable, chat, rest)
 }
 

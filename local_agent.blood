@@ -97,10 +97,6 @@ priv fn local_tools_json_for(plan_mode: bool, allowed: Vec<str>, interactive: bo
     "[${std.text.join(entries, ",")}]"
 }
 
-priv fn local_tools_json(plan_mode: bool) -> str {
-    local_tools_json_for(plan_mode, [], true)
-}
-
 priv fn encode_local_messages_json(messages: Vec<LocalMessage>) -> str {
     let out = "["
     let first = true
@@ -133,15 +129,7 @@ priv fn encode_local_messages_json(messages: Vec<LocalMessage>) -> str {
     move out
 }
 
-priv fn encode_local_request_body_for(
-    model: str,
-    messages: Vec<LocalMessage>,
-    include_tools: bool,
-    plan_mode: bool,
-    stream: bool,
-    allowed_tools: Vec<str>,
-    interactive: bool
-) -> str {
+priv fn encode_local_request_body(model: str, messages: Vec<LocalMessage>, tools: str, stream: bool) -> str {
     let body = "{\"model\":${quote(model)}"
     if stream {
         body.push(",\"stream\":true,\"stream_options\":{\"include_usage\":true}")
@@ -149,29 +137,16 @@ priv fn encode_local_request_body_for(
         body.push(",\"stream\":false")
     }
     body.push(",\"messages\":${encode_local_messages_json(messages)}")
-    if include_tools {
-        let tools_json = local_tools_json_for(plan_mode, allowed_tools, interactive)
-        if tools_json != "[]" {
-            body.push(",\"tools\":$tools_json,\"tool_choice\":\"auto\"")
-        }
+    if tools != "[]" {
+        body.push(",\"tools\":$tools,\"tool_choice\":\"auto\"")
     }
     body.push("}")
     move body
 }
 
-priv fn encode_local_request_body(
-    model: str,
-    messages: Vec<LocalMessage>,
-    include_tools: bool,
-    plan_mode: bool,
-    stream: bool
-) -> str {
-    encode_local_request_body_for(model, messages, include_tools, plan_mode, stream, [], false)
-}
-
-priv fn estimate_local_messages_tokens(messages: Vec<LocalMessage>) -> u64 {
-    // Code and JSON run about 3 bytes a token, and the tools go with every request.
-    let total: u64 = 100 + local_tools_json(false).len() / 3
+priv fn estimate_local_messages_tokens(messages: Vec<LocalMessage>, tools: str) -> u64 {
+    // Count only the schema that will actually be sent with this request.
+    let total: u64 = 100 + tools.len() / 3
     for msg in messages {
         total += msg.content.len() / 3 + 8
         for tc in msg.tool_calls {
@@ -182,12 +157,15 @@ priv fn estimate_local_messages_tokens(messages: Vec<LocalMessage>) -> u64 {
 }
 
 /// Cuts tool results down, oldest first, until the history is under `ceiling`.
-priv fn shrink_local_results(mut messages: Vec<LocalMessage>, ceiling: u64) -> bool {
+priv fn shrink_local_results(mut messages: Vec<LocalMessage>, ceiling: u64, total: u64) -> bool {
+    let remaining = total
     let shrunk = false
     for i in 0..messages.len() {
-        if estimate_local_messages_tokens(messages) < ceiling { break }
+        if remaining < ceiling { break }
         if messages[i].role == "tool" && messages[i].content.len() > 1300 {
+            let before = messages[i].content.len() / 3
             messages[i].content = excerpt(messages[i].content, 1200)
+            remaining -= before - messages[i].content.len() / 3
             shrunk = true
         }
     }
@@ -198,21 +176,23 @@ const COMPACTED: str = "[Compacted "
 
 /// Compacts middle messages when nearing the local model's context ceiling (70%).
 /// Preserves system prompt, initial task, and the trailing messages without breaking tool_call/tool pairs.
-priv fn compact_local_messages(mut messages: Vec<LocalMessage>, ctx_limit: u64) -> bool {
+priv fn compact_local_messages(mut messages: Vec<LocalMessage>, ctx_limit: u64, tools: str) -> bool {
     let ceiling = if ctx_limit >= 2048 { (ctx_limit * 70) / 100 } else { 11000 }
-    if estimate_local_messages_tokens(messages) < ceiling {
+    let total = estimate_local_messages_tokens(messages, tools)
+    if total < ceiling {
         return false
     }
     if messages.len() <= 8 {
-        return shrink_local_results(mut messages, ceiling)
+        return shrink_local_results(mut messages, ceiling, total)
     }
-    let keep_start: u64 = if messages.len() > 6 { messages.len() - 6 } else { 2 }
+    let keep_start = messages.len() - 6
     // Never start the kept tail on an orphaned "tool" role message.
     while keep_start > 2 && messages[keep_start].role == "tool" {
         keep_start -= 1
     }
-    if keep_start <= 2 {
-        return shrink_local_results(mut messages, ceiling)
+    // The six trailing messages and a prior digest can already be the whole history.
+    if keep_start <= 2 || (keep_start == 3 && messages[2].role == "user" && messages[2].content.starts_with(COMPACTED)) {
+        return shrink_local_results(mut messages, ceiling, total)
     }
     let digest = "$COMPACTED${keep_start - 2} earlier steps to stay within the local context window:]\n"
     for i in 2..keep_start {
@@ -241,7 +221,8 @@ priv fn compact_local_messages(mut messages: Vec<LocalMessage>, ctx_limit: u64) 
         next.push(messages[i].clone())
     }
     messages = move next
-    shrink_local_results(mut messages, ceiling)
+    let updated = estimate_local_messages_tokens(messages, tools)
+    shrink_local_results(mut messages, ceiling, updated)
     true
 }
 
@@ -621,12 +602,7 @@ priv fn on_delegate_event(mut app: App, did: str, op: str, data: str) needs { De
 
     let reply = if meta.is_api {
         if find_binding(app.saved, meta.provider) is .Some(tbind) {
-            if tbind.protocol == "openai" {
-                let scratch = Connection {}
-                parse_non_stream_openai_response(raw, mut scratch)
-            } else {
-                extract_api_reply(tbind.protocol, raw)
-            }
+            extract_api_reply(tbind.protocol, raw).text
         } else { "" }
     } else {
         raw.trim().clone()
@@ -663,20 +639,11 @@ priv fn start_local_agent_turn(mut app: App, index: u64, binding: ApiBinding, te
     app.connections[index].local_active_call_idx = 0
     app.connections[index].local_tool_buf = ""
     app.connections[index].local_waiting_approval = false
-    app.connections[index].local_binding_id = binding.id.clone()
     if app.connections[index].local_messages.is_empty() {
         app.connections[index].local_messages.push(LocalMessage { role: "system", content: "" })
     }
     app.connections[index].local_messages[0].content = move sys_prompt
     app.connections[index].local_messages.push(LocalMessage { role: "user", content: text.clone() })
-    let limit = binding_context_limit(binding)
-    if app.saved.projects[index].stats.context_limit == 0 || app.saved.projects[index].stats.context_limit == 200000 {
-        app.saved.projects[index].stats.context_limit = limit
-    }
-    if compact_local_messages(mut app.connections[index].local_messages, app.saved.projects[index].stats.context_limit) {
-        append_message(mut app.saved.projects[index], "status", "Context auto-compacted for local model window.")
-        restore_lead(mut app.connections[index])
-    }
     app.saved.projects[index].running = true
     app.connections[index].snapshot_phase = "before"
     if !begin_snapshot(app.saved.projects[index], mut app.connections[index], "before") {
@@ -696,23 +663,16 @@ priv fn dispatch_local_model_step(mut app: App, index: u64, binding: ApiBinding)
     } else {
         binding_context_limit(binding)
     }
-    if compact_local_messages(mut app.connections[index].local_messages, ctx_limit) {
+    let tools = if app.connections[index].local_step < app.connections[index].local_max_steps {
+        local_tools_json_for(app.saved.projects[index].plan_mode, active_profile_tools(app.saved, app.saved.projects[index]), true)
+    } else { "[]" }
+    if compact_local_messages(mut app.connections[index].local_messages, ctx_limit, tools) {
         append_message(mut app.saved.projects[index], "status", "Context auto-compacted for local model window.")
         restore_lead(mut app.connections[index])
     }
     let model = resolve_binding_model(app.saved.projects[index].model, binding)
     app.saved.projects[index].active_model = model.clone()
-    let include_tools = app.connections[index].local_step < app.connections[index].local_max_steps
-    let allowed = active_profile_tools(app.saved, app.saved.projects[index])
-    let body = encode_local_request_body_for(
-        model,
-        app.connections[index].local_messages,
-        include_tools,
-        app.saved.projects[index].plan_mode,
-        true,
-        allowed,
-        true
-    )
+    let body = encode_local_request_body(model, app.connections[index].local_messages, tools, true)
     if !spawn_openai_stream_request(mut app.saved.projects[index], mut app.connections[index], binding, body) {
         app.connections[index].failure = true
         finish_turn(mut app.saved.projects[index], mut app.connections[index])
@@ -794,25 +754,22 @@ priv fn on_local_model_exit(mut app: App, index: u64, binding: ApiBinding, statu
         finish_turn(mut app.saved.projects[index], mut app.connections[index])
         return
     }
-    if status != "0" && app.connections[index].local_sse_text.is_empty() && app.connections[index].local_sse_tool_calls.is_empty() {
+    if status != "0" {
         app.connections[index].failure = true
-        append_message(mut app.saved.projects[index], "status", "Local model request exited ($status). Check that llama-server is running at ${binding.base_url}.")
-        finish_turn(mut app.saved.projects[index], mut app.connections[index])
+        append_message(mut app.saved.projects[index], "status", "Request to ${binding.label} was interrupted (curl $status). Check the connection and retry.")
+    } else if !app.connections[index].failure && app.connections[index].local_sse_text.trim().is_empty() &&
+        (!binding.agentic || app.connections[index].local_sse_tool_calls.is_empty()) {
+        app.connections[index].failure = true
+        append_message(mut app.saved.projects[index], "status", "API binding returned an empty reply. Retry the prompt.")
+    }
+    if !binding.agentic {
+        turn_end(mut app.saved.projects[index], mut app.connections[index])
         return
     }
     if app.connections[index].failure {
         finish_turn(mut app.saved.projects[index], mut app.connections[index])
         return
     }
-    if !binding.agentic {
-        if app.connections[index].local_sse_text.is_empty() {
-            app.connections[index].failure = true
-            append_message(mut app.saved.projects[index], "status", "API binding returned an empty reply.")
-        }
-        turn_end(mut app.saved.projects[index], mut app.connections[index])
-        return
-    }
-
     let step_num = app.connections[index].local_step + 1
     let calls = normalize_local_tool_calls(mut app.connections[index].local_sse_tool_calls, step_num)
     app.connections[index].local_sse_tool_calls.clear()
@@ -823,9 +780,6 @@ priv fn on_local_model_exit(mut app: App, index: u64, binding: ApiBinding, statu
     })
 
     if calls.is_empty() {
-        if app.connections[index].local_sse_text.is_empty() {
-            append_message(mut app.saved.projects[index], "status", "Local model ended without output.")
-        }
         finish_turn(mut app.saved.projects[index], mut app.connections[index])
         return
     }

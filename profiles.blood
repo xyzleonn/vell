@@ -1022,12 +1022,7 @@ priv fn on_agent_gen_event(mut app: App, kind_tag: str, op: str, data: str) need
 
     let text = if kind_tag == "api" {
         if find_binding(app.saved, provider) is .Some(binding) {
-            if binding.protocol == "openai" {
-                let scratch = Connection {}
-                parse_non_stream_openai_response(raw, mut scratch)
-            } else {
-                extract_api_reply(binding.protocol, raw)
-            }
+            extract_api_reply(binding.protocol, raw).text
         } else { "" }
     } else {
         move raw

@@ -244,7 +244,3 @@ priv fn search_dictionary(query: DictQuery) -> Vec<DictEntry> {
     }
     matches.slice(0, std.num.min(matches.len(), 40))
 }
-
-priv fn dictionary_categories() -> Vec<str> {
-    ["All", "UI", "Motion", "Code", "Debug", "Perf", "UX", "Tone", "Writing", "Media", "Art"]
-}

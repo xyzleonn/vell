@@ -136,19 +136,22 @@ priv fn auto_compact(mut project: Project, mut run: Connection, threshold: u64) 
     }
     if compact_due(project, run, threshold) {
         append_message(mut project, "status", "Compacting context automatically.")
-        compact_context(mut project, mut run)
+        compact_context(mut project, mut run, [])
     }
 }
 
-priv fn compact_context(mut project: Project, mut run: Connection) needs { Desktop } {
+priv fn compact_context(mut project: Project, mut run: Connection, allowed: Vec<str>) needs { Desktop } {
     if project.running {
         notice("Wait for the agent to finish before compacting.")
     } else if project.provider.starts_with("api:") {
         if run.local_messages.len() <= 8 {
             notice("There is nothing to compact yet.")
-        } else if compact_local_messages(mut run.local_messages, 2048) {
+            return
+        }
+        let tools = local_tools_json_for(project.plan_mode, allowed, true)
+        if compact_local_messages(mut run.local_messages, 2048, tools) {
             run.lead_seen = .None
-            project.stats.context_used = estimate_local_messages_tokens(run.local_messages)
+            project.stats.context_used = estimate_local_messages_tokens(run.local_messages, tools)
             append_message(mut project, "status", "Local context compacted.")
         } else {
             notice("Local context is already compact.")

@@ -769,7 +769,10 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
         }
         "fastMode" => set_fast_mode(mut app.saved.projects[index], mut app.connections[index], data == "1")
         "planMode" => set_plan_mode(mut app.saved.projects[index], mut app.connections[index], data == "1")
-        "compact" => compact_context(mut app.saved.projects[index], mut app.connections[index])
+        "compact" => {
+            let allowed = active_profile_tools(app.saved, app.saved.projects[index])
+            compact_context(mut app.saved.projects[index], mut app.connections[index], allowed)
+        }
         "approvalDecision" => {
             let req_id = property(request, "id")
             if !req_id.is_empty() && !matches_approval(app.saved.projects[index], app.connections[index], chat_id(app.saved.projects[index]), req_id) {
@@ -1354,9 +1357,7 @@ priv fn child_event(mut app: App, op: str, key: str, data: str) needs {
         }
         "api" => {
             if op == "childLine" {
-                if on_openai_sse_line(mut app.saved.projects[index], mut app.connections[index], data) {
-                    return
-                }
+                on_openai_sse_line(mut app.saved.projects[index], mut app.connections[index], data)
                 return
             }
             if op == "childError" {
@@ -1384,15 +1385,12 @@ priv fn child_event(mut app: App, op: str, key: str, data: str) needs {
                         app.connections[index].stage = "ready"
                         app.connections[index].reported_usage = api_reply_usage(binding.protocol, raw)
                         let reply = extract_api_reply(binding.protocol, raw)
-                        if !reply.is_empty() {
-                            append_message(mut app.saved.projects[index], "agent", reply)
-                        } else {
+                        if data != "0" || !reply.error.is_empty() {
                             app.connections[index].failure = true
-                            if data != "0" {
-                                append_message(mut app.saved.projects[index], "status", "API request exited ($data).")
-                            } else {
-                                append_message(mut app.saved.projects[index], "status", "API binding returned an empty reply.")
-                            }
+                            let reason = if data != "0" { "API request exited ($data)." } else { reply.error.clone() }
+                            append_message(mut app.saved.projects[index], "status", reason)
+                        } else {
+                            append_message(mut app.saved.projects[index], "agent", reply.text)
                         }
                         turn_end(mut app.saved.projects[index], mut app.connections[index])
                         drain_turns(mut app)

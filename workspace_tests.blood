@@ -129,13 +129,18 @@ test "providers include gemini, opencode, and custom API bindings" {
 
 test "API reply extractor parses OpenAI, Anthropic, and Gemini responses" {
     let oa = "{\"choices\":[{\"message\":{\"content\":\"Hello OpenAI\"}}]}"
-    assert extract_api_reply("openai", oa) == "Hello OpenAI"
+    assert extract_api_reply("openai", oa).text == "Hello OpenAI"
     let an = "{\"content\":[{\"type\":\"text\",\"text\":\"Hello Claude\"}]}"
-    assert extract_api_reply("anthropic", an) == "Hello Claude"
+    assert extract_api_reply("anthropic", an).text == "Hello Claude"
     let gm = "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hello Gemini\"}]}}]}"
-    assert extract_api_reply("gemini", gm) == "Hello Gemini"
+    assert extract_api_reply("gemini", gm).text == "Hello Gemini"
     let err = "{\"error\":{\"message\":\"Invalid key\"}}"
-    assert extract_api_reply("openai", err) == "API error: Invalid key"
+    for protocol in ["openai", "anthropic", "gemini"] {
+        let rejected = extract_api_reply(protocol, err)
+        assert rejected.error == "API error: Invalid key" && rejected.text.is_empty()
+        assert !extract_api_reply(protocol, "{}").error.is_empty()
+        assert !extract_api_reply(protocol, "not json").error.is_empty()
+    }
 }
 
 test "plugin manifest builds valid JSON with enabled flag" {
@@ -884,12 +889,12 @@ test "local agent path safety, unique replace, plan tools, and context compactio
         LocalMessage { role: "system", content: "sys" },
         LocalMessage { role: "user", content: "task" }
     ]
-    let plan_body = encode_local_request_body("qwen", msgs, true, true, true)
+    let plan_body = encode_local_request_body("qwen", msgs, local_tools_json_for(true, [], false), true)
     assert plan_body.contains("read_file")
     assert !plan_body.contains("edit_file")
     assert !plan_body.contains("run_command")
 
-    let full_body = encode_local_request_body("qwen", msgs, true, false, true)
+    let full_body = encode_local_request_body("qwen", msgs, local_tools_json_for(false, [], false), true)
     assert full_body.contains("edit_file") && full_body.contains("run_command")
 
     let big = "x".repeat(4000)
@@ -901,7 +906,7 @@ test "local agent path safety, unique replace, plan tools, and context compactio
         })
         msgs.push(LocalMessage { role: "tool", tool_call_id: "c$i", content: big.clone() })
     }
-    assert compact_local_messages(mut msgs, 8192)
+    assert compact_local_messages(mut msgs, 8192, local_tools_json_for(false, [], true))
     assert msgs.len() < 14
     assert msgs[2].content.contains("Compacted")
     assert msgs[3].role != "tool"
@@ -1003,14 +1008,14 @@ priv fn read_turns(count: u64) -> Vec<LocalMessage> {
 
 test "local token estimate counts code densely and includes the tools" {
     let msgs: Vec<LocalMessage> = [LocalMessage { role: "user", content: "x".repeat(3000) }]
-    assert estimate_local_messages_tokens(msgs) >= 1000 + local_tools_json(false).len() / 3
+    assert estimate_local_messages_tokens(msgs, local_tools_json_for(false, [], true)) >= 1000 + local_tools_json_for(false, [], true).len() / 3
 }
 
 test "compaction gets under the ceiling even when the recent results are large" {
     for count in [3u64, 9] {
         let msgs = read_turns(count)
-        assert compact_local_messages(mut msgs, 16384)
-        assert estimate_local_messages_tokens(msgs) < 16384 * 70 / 100
+        assert compact_local_messages(mut msgs, 16384, local_tools_json_for(false, [], true))
+        assert estimate_local_messages_tokens(msgs, local_tools_json_for(false, [], true)) < 16384 * 70 / 100
         assert msgs[msgs.len() - 1].role == "tool"
     }
 }
@@ -1040,6 +1045,7 @@ test "forecast durations are short and readable" {
 
 test "a tool call written as text is not a final answer" {
     let raw = "<tool_call>\n<function=run_command>\n<parameter=command>\nls\n</parameter>\n</function>\n</tool_call>"
+    assert local_reply_outcome("  \n", 0, 80) == "empty"
     assert local_reply_outcome(raw, 3, 80) == "retry"
     assert local_reply_outcome(raw, 80, 80) == "out_of_steps"
     assert local_reply_outcome("Added the command.", 3, 80) == "answer"
@@ -1604,7 +1610,7 @@ test "compaction puts a held back lead into the conversation" {
     run.local_messages = [LocalMessage { role: "system", content: "sys" }, LocalMessage { role: "user", content: "task" }]
     let big = "x".repeat(4000)
     for i in 0..10 { run.local_messages.push(LocalMessage { role: if i % 2 == 0 { "assistant" } else { "user" }, content: big.clone() }) }
-    assert compact_local_messages(mut run.local_messages, 8192)
+    assert compact_local_messages(mut run.local_messages, 8192, local_tools_json_for(false, [], true))
     restore_lead(mut run)
     restore_lead(mut run)
     assert run.lead_seen.is_none()
@@ -1810,4 +1816,45 @@ test "a long chat is sent by its new messages alone, whatever happens to the old
         if step == 20 { assert sent.projects[0].messages.is_empty() }
         if step > 41 { assert sent.projects[0].messages.len() <= 2 }
     }
+}
+
+test "agentic chat avoids repeating dictionary instructions while retaining matched definitions" {
+    provide { std.sys.Host } {
+        let binding = ApiBinding { id: "fixture", label: "Fixture", base_url: "http://127.0.0.1:8080/v1", protocol: "openai", agentic: true }
+        let chat = Project { root: "/p", provider: "api:fixture" }
+        let app = App { saved: Saved { projects: [chat], bindings: [binding], selected: "" }, connections: [Connection {}], state_file: "", state_root: "" }
+        let first = turn_lead(app, 0, "hello")
+        assert first.rest.contains("[learn:")
+        app.connections[0].lead_seen = first.seen.clone()
+        app.connections[0].local_messages = [LocalMessage { role: "system", content: "system" }, LocalMessage { role: "user", content: first.rest.clone() }]
+        assert !turn_context(app, 0, "hello again").contains("[learn:")
+        app.saved.words.push(Word { say: "yoink", means: "only look at it" })
+        assert turn_context(app, 0, "yoink").contains("only look at it")
+        app.connections[0].lead_seen = .None
+        assert turn_context(app, 0, "hello again").contains("[learn:")
+        app.saved.bindings[0].agentic = false
+        app.connections[0].lead_seen = first.seen.clone()
+        assert turn_context(app, 0, "hello again").contains("[learn:")
+    }
+}
+
+test "repeated compaction preserves the existing digest when no new steps can be folded" {
+    let msgs = read_turns(6)
+    msgs[0].content = "z".repeat(9000)
+    assert compact_local_messages(mut msgs, 2048, local_tools_json_for(false, [], true))
+    let before = encode_local_messages_json(msgs)
+    assert !compact_local_messages(mut msgs, 2048, local_tools_json_for(false, [], true))
+    assert encode_local_messages_json(msgs) == before
+}
+
+test "tool-free final requests keep history that only the full schema would displace" {
+    let msgs = read_turns(1)
+    let full = local_tools_json_for(false, [], true)
+    let bare = estimate_local_messages_tokens(msgs, "[]")
+    assert estimate_local_messages_tokens(msgs, full) == bare + full.len() / 3
+    let limit = (bare + 10) * 100 / 70
+    assert !compact_local_messages(mut msgs, limit, "[]")
+    assert !encode_local_request_body("fixture", msgs, "[]", true).contains("\"tool_choice\"")
+    assert compact_local_messages(mut msgs, limit, full)
+    assert msgs[3].content.len() < 1300
 }

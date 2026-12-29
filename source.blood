@@ -363,13 +363,6 @@ priv fn parse_git_status_porcelain(raw: str) -> GitBadge {
     move badge
 }
 
-priv fn git_status_badge(root: str) -> GitBadge needs { std.sys.Process } {
-    if capture(root, "git", ["status", "--porcelain=v1", "-b"]) is .Some(out) {
-        return parse_git_status_porcelain(out.stdout)
-    }
-    GitBadge {}
-}
-
 priv fn branch_base(root: str) -> str needs { std.sys.Process } {
     for branch in ["refs/remotes/origin/HEAD", "refs/heads/main", "refs/heads/master"] {
         if capture(root, "git", ["merge-base", "HEAD", branch.clone()]) is .Some(out) {

@@ -771,12 +771,7 @@ priv fn on_assistant_triage_event(mut app: App, alert_id: str, op: str, data: st
 
     let reply = if meta.is_api {
         if find_binding(app.saved, meta.provider) is .Some(binding) {
-            if binding.protocol == "openai" {
-                let scratch = Connection {}
-                parse_non_stream_openai_response(raw, mut scratch)
-            } else {
-                extract_api_reply(binding.protocol, raw)
-            }
+            extract_api_reply(binding.protocol, raw).text
         } else { "" }
     } else {
         raw.trim().clone()

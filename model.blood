@@ -402,7 +402,6 @@ priv struct Connection {
     local_active_call_idx: u64 = 0
     local_tool_buf: str = ""
     local_sse_text: str = ""
-    local_sse_thinking: str = ""
     local_sse_tool_calls: Vec<LocalToolCall> = []
     local_sse_raw_fallback: str = ""
     local_sse_had_data: bool = false
@@ -411,7 +410,6 @@ priv struct Connection {
     local_completion_tokens: u64 = 0
     local_cached_tokens: u64 = 0
     local_reported_usage: bool = false
-    local_binding_id: str = ""
     local_waiting_approval: bool = false
     local_read_folders: Set<str> = Set.new()
     pending_system_prompt: str = ""
@@ -1853,7 +1851,6 @@ priv fn reset_agent(mut project: Project, mut run: Connection) needs { Desktop, 
     run.local_active_call_idx = 0
     run.local_tool_buf = ""
     run.local_sse_text = ""
-    run.local_sse_thinking = ""
     run.local_sse_tool_calls.clear()
     run.local_sse_raw_fallback = ""
     run.local_sse_had_data = false
