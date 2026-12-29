@@ -326,7 +326,7 @@ function showSSHStatus(state, text) {
     $("brand").textContent = "SSH · " + text;
     $("brand").title = text;
     document.title = "Vell · " + text;
-    if (termOpen() && chat()) focusTerminal();
+    if (termOpen() && chat()) openShell();
     box.close();
     return;
   }

@@ -117,9 +117,10 @@ function showPanel(tab) {
   if (!tab) { if (before && chat()) $("input").focus(); return; }
   if (tab !== before) openPanel(tab);
 }
-function openPanel(tab) {
+/* Only a panel the user asked for takes the keyboard. One that follows a chat switch leaves it where it is. */
+function openPanel(tab, takeFocus = true) {
   if (tab === "diff") { diffKey = ""; drawDiff(chat(), false); act("gitDiff", { scope: $("scope").value }); }
-  if (tab === "term") focusTerminal();
+  if (tab === "term") { if (takeFocus) focusTerminal(); else openShell(); }
   if (tab === "browser") openBrowser();
   if (tab === "split-chat") drawSplit();
   if (tab === "inbox") drawInbox();
@@ -128,15 +129,21 @@ function openPanel(tab) {
   if (tab === "points") drawPoints();
   if (tab === "board") drawBoard();
   if (tab === "ctx") { contextKey = ""; $("context-preview")?.remove(); drawContext(); }
-  if (tab === "notes") { switchNotes(); $("notes-text").focus(); }
+  if (tab === "notes") { switchNotes(); if (takeFocus) $("notes-text").focus(); }
 }
 function switchPanel() {
+  termAsk = null;
+  // Hiding the old shell would drop the keyboard; it goes to the message box, never into another shell.
+  if ($("term").contains(document.activeElement)) {
+    document.activeElement.blur();
+    if ($("chat").inert) $("term").focus(); else $("input").focus();
+  }
   for (const [key, item] of shells) item.node.hidden = key !== model.selected;
   send("hidePreview");
   browsing = agentUrl = "";
   $("web-agent").replaceChildren(svg("bot"), "Agent");
   agentPage = false;
-  if (!$("rpanel").hidden && panel !== "diff") openPanel(panel);
+  if (!$("rpanel").hidden && panel !== "diff") openPanel(panel, false);
 }
 $("ptabs").onkeydown = event => {
   const index = panelTabs.indexOf(event.target);
@@ -348,17 +355,24 @@ function shell(key) {
   shells.set(key, item);
   return item;
 }
+/* A shell can start long after it was asked for. It takes the keyboard only if nothing else did since. */
+let termAsk = null;
 function focusTerminal() {
-  if (!shells.has(model.selected)) act("terminalOpen", { tab: "1" });
+  termAsk = { key: model.selected, from: document.activeElement };
+  openShell();
+}
+function openShell() {
+  if (shells.has(model.selected)) showShell(); else act("terminalOpen", { tab: "1" });
+}
+function showShell() {
   const item = shells.get(model.selected);
-  if (!item) return;
-  const target = document.activeElement;
   requestAnimationFrame(() => {
-    if (!termOpen() || shells.get(model.selected) !== item) return;
+    if (!item || !termOpen() || shells.get(model.selected) !== item) return;
     item.node.hidden = false;
     item.fit.fit();
-    // Opening a shell is asynchronous. Keep arrow navigation on the tab strip.
-    if (document.activeElement === target && !$("ptabs").contains(target)) item.term.focus();
+    const ask = termAsk;
+    termAsk = null;
+    if (ask?.key === model.selected && document.activeElement === ask.from) item.term.focus();
   });
 }
 function showTerminal(open = !termOpen()) {
@@ -748,7 +762,7 @@ window.receive = message => {
     case "sessions": sessions = data().sessions || []; if ($("palette").open) search(); break;
     case "remoteLog": if (here) remoteText += message.data; break;
     case "remoteDone": if (here) { notice(remoteText.trim().split("\n").at(-1) || "Done"); remoteText = ""; } break;
-    case "terminalReady": if (here) { shell(message.key); if (termOpen()) focusTerminal(); } break;
+    case "terminalReady": if (here) { shell(message.key); showShell(); } break;
     case "terminal": shell(message.key).term.write(Uint8Array.from(atob(message.data), c => c.charCodeAt(0))); syncHidden(); break;
     case "terminalExit": { const item = shells.get(message.key); if (item) { item.term.dispose(); item.node.remove(); shells.delete(message.key); } if (here) showTerminal(false); break; }
   }
