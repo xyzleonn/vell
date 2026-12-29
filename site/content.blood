@@ -1,0 +1,114 @@
+namespace vell_site
+
+// Editorial content for Vell ADE, grounded directly in README.md.
+
+pub struct FeatureNote {
+    pub index: str
+    pub title: str
+    pub body: str
+    pub meta: str
+}
+
+pub struct WorkflowStep {
+    pub index: str
+    pub title: str
+    pub detail: str
+}
+
+pub struct ShortcutRow {
+    pub action: str
+    pub mac_key: str
+    pub linux_key: str
+}
+
+pub struct UsageTabRow {
+    pub tab: str
+    pub detail: str
+}
+
+pub fn content_features() -> Vec<FeatureNote> {
+    [
+        FeatureNote {
+            index: "01",
+            title: "Sechs Agent-CLIs in einem Workspace",
+            body: "Codex, Claude Code, Grok Build, OpenCode, Antigravity und Gemini CLI laufen direkt neben Diff, Terminal und lokalem Browser — mit deinen eigenen Zugangsdaten.",
+            meta: "CLI & API PROVIDERS",
+        },
+        FeatureNote {
+            index: "02",
+            title: "Verzweigen, Teilen & Checkpoints",
+            body: "Zweige Gespräche ab einer Nachricht in ein eigenes Git-Worktree ab, teile die Ansicht für zwei parallele Läufe und prüfe Checkpoints vor jeder Wiederherstellung.",
+            meta: "GIT WORKTREES · APPROVALS",
+        },
+        FeatureNote {
+            index: "03",
+            title: "Interaktive Vorschauen direkt im Chat",
+            body: "Isolierte HTML-, SVG-, Canvas- und Medien-Vorschauen bis 8 MiB laufen offline direkt neben dem Code — ohne externe Skripte, mit Expand, Reload und Export.",
+            meta: "OFFLINE SANDBOX · 8 MIB",
+        },
+        FeatureNote {
+            index: "04",
+            title: "SSH-Workspaces & GitHub-Import",
+            body: "Öffne entfernte Ordner über SSH in einem eigenen Vell-Fenster oder klone Repositories per GitHub CLI nach ~/Projects, ohne bestehende Ordner zu überschreiben.",
+            meta: "SSH · GITHUB CLI",
+        },
+        FeatureNote {
+            index: "05",
+            title: "Suche, Handoffs & Schutz für Secrets",
+            body: "Cmd+P / Ctrl+P durchsucht Chats, Befehle, Skills, bis zu 400 Projektdateien und Terminal-Puffer. Erkannte Tokens werden in Entwürfen und Handoffs maskiert.",
+            meta: "SEARCH · SECRET MASKING",
+        },
+        FeatureNote {
+            index: "06",
+            title: "Kompiliertes Blood, nativer Host",
+            body: "Zustand, Suche, Diffs und Provider-Routing laufen in Blood 0.0.26 über einem schlanken AppKit/WKWebView-Host auf macOS oder GTK 3 / WebKitGTK auf Linux.",
+            meta: "BLOOD 0.0.26 · NATIVE",
+        },
+    ]
+}
+
+pub fn content_workflow() -> Vec<WorkflowStep> {
+    [
+        WorkflowStep {
+            index: "01",
+            title: "Ordner öffnen",
+            detail: "Lokales Checkout wählen, GitHub-Repository importieren oder per SSH verbinden.",
+        },
+        WorkflowStep {
+            index: "02",
+            title: "Agent wählen",
+            detail: "CLI-Login nutzen oder API-Binding unter Einstellungen → Providers hinterlegen.",
+        },
+        WorkflowStep {
+            index: "03",
+            title: "Frage stellen",
+            detail: "Erst Kontext und Tests klären, dann gezielt Änderungen anstoßen oder verzweigen.",
+        },
+        WorkflowStep {
+            index: "04",
+            title: "Ergebnis prüfen",
+            detail: "Diff ansehen, Tests im Terminal ausführen und lokale Änderungen im Browser vergleichen.",
+        },
+    ]
+}
+
+pub fn content_shortcuts() -> Vec<ShortcutRow> {
+    [
+        ShortcutRow { action: "Projekt öffnen", mac_key: "⌘O", linux_key: "Ctrl+O" },
+        ShortcutRow { action: "Neuen Chat starten", mac_key: "⌘N", linux_key: "Ctrl+N" },
+        ShortcutRow { action: "Chats, Befehle & Skills suchen", mac_key: "⌘P", linux_key: "Ctrl+P" },
+        ShortcutRow { action: "Änderungen prüfen (Diff)", mac_key: "⌘D", linux_key: "Ctrl+D" },
+        ShortcutRow { action: "Agent oder Modell wechseln", mac_key: "⌃M", linux_key: "Ctrl+M" },
+        ShortcutRow { action: "Terminal ein-/ausblenden", mac_key: "⌃`", linux_key: "Ctrl+`" },
+        ShortcutRow { action: "Anfrage erlauben / ablehnen", mac_key: "⌥⌘Y · ⌥⌘N", linux_key: "Alt+Y · Alt+N" },
+    ]
+}
+
+pub fn content_usage_tabs() -> Vec<UsageTabRow> {
+    [
+        UsageTabRow { tab: "Übersicht", detail: "Summen, tägliche Tokens pro Agent, aktive Tage und Cache-Read-Anteil über 7 oder 30 Tage." },
+        UsageTabRow { tab: "Modelle & Projekte", detail: "Anteil je Modell sowie Token-Aufschlüsselung pro Projektordner." },
+        UsageTabRow { tab: "Kosten & Live", detail: "Anpassbare Preise pro Million Tokens und Live-Turns alle drei Sekunden." },
+        UsageTabRow { tab: "Limits & Export", detail: "Provider-Limits mit Reset-Zeiten, Warnung unter 10 % und CSV-Export." },
+    ]
+}

@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vell ADE — Agent Development Environment für macOS und Linux</title>
+  <meta name="description" content="Vell ADE ist eine native Agent Development Environment für macOS und Linux, entwickelt in Blood 0.0.26.">
+  <link rel="stylesheet" href="assets/vell-nocturne.css">
+</head>
+<body>
+<a href="#main-heading" class="skip-link visually-hidden">Zum Hauptinhalt springen</a>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="#top">
+      <span class="brand-word">Vell ADE</span>
+      <span class="brand-tag">Agent Development Environment</span>
+    </a>
+    <nav aria-label="Hauptnavigation">
+      <ul class="nav-list">
+        <li><a href="#arbeitsplatz">Arbeitsplatz</a></li>
+        <li><a href="#ablauf">Ablauf</a></li>
+        <li><a href="#nutzung">Nutzung</a></li>
+        <li><a href="#build">Build</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="top" class="wrap">
+  <section class="hero">
+    <div class="hero-banner">
+      <img src="assets/vell-night.webp" alt="Vell über einem Bergwald, rechts eine Eule vor dem Vollmond" width="2172" height="724" fetchpriority="high">
+    </div>
+    <div class="hero-intro">
+      <div>
+        <span class="kicker">Vell ADE · Source-Only Beta</span>
+        <h1 id="main-heading" tabindex="-1">Coding mit Agents, direkt neben Diff und Tests.</h1>
+      </div>
+      <div>
+        <p class="hero-lead">Eine native Agent Development Environment für macOS und Linux. Frage stellen, Änderungen prüfen, Terminal und Vorschau im selben Fenster steuern.</p>
+        <div class="actions">
+          <a class="btn-solid" href="#build">Aus dem Quellcode bauen</a>
+          <a class="btn-ghost" href="#ablauf">Ablauf ansehen</a>
+        </div>
+      </div>
+    </div>
+    <div class="hero-meta">
+      <span>Apple Silicon &amp; Linux · Eigene Agent-CLIs oder API-Keys</span>
+      <span>Blood 0.0.26 · MIT-Lizenz</span>
+    </div>
+  </section>
+
+  <section id="arbeitsplatz" class="band reveal">
+    <span class="kicker">01 / Arbeitsplatz</span>
+    <h2>Alles für konzentrierte Agent-Arbeit</h2>
+    <p>Vell ADE bündelt parallele Agent-Gespräche, Code-Diffs, Checkpoints, Terminal und lokale Vorschauen in einer ruhigen Desktop-Oberfläche.</p>
+    <div class="feature-grid">
+      <article class="feature-card">
+        <div>
+          <span class="cell-num">01</span>
+          <h3>Sechs Agent-CLIs in einem Workspace</h3>
+          <p>Codex, Claude Code, Grok Build, OpenCode, Antigravity und Gemini CLI laufen direkt neben Diff, Terminal und lokalem Browser — mit deinen eigenen Zugangsdaten.</p>
+        </div>
+        <span class="cell-meta">CLI & API PROVIDERS</span>
+      </article>
+      <article class="feature-card">
+        <div>
+          <span class="cell-num">02</span>
+          <h3>Verzweigen, Teilen & Checkpoints</h3>
+          <p>Zweige Gespräche ab einer Nachricht in ein eigenes Git-Worktree ab, teile die Ansicht für zwei parallele Läufe und prüfe Checkpoints vor jeder Wiederherstellung.</p>
+        </div>
+        <span class="cell-meta">GIT WORKTREES · APPROVALS</span>
+      </article>
+      <article class="feature-card">
+        <div>
+          <span class="cell-num">03</span>
+          <h3>Interaktive Vorschauen direkt im Chat</h3>
+          <p>Isolierte HTML-, SVG-, Canvas- und Medien-Vorschauen bis 8 MiB laufen offline direkt neben dem Code — ohne externe Skripte, mit Expand, Reload und Export.</p>
+        </div>
+        <span class="cell-meta">OFFLINE SANDBOX · 8 MIB</span>
+      </article>
+      <article class="feature-card">
+        <div>
+          <span class="cell-num">04</span>
+          <h3>SSH-Workspaces & GitHub-Import</h3>
+          <p>Öffne entfernte Ordner über SSH in einem eigenen Vell-Fenster oder klone Repositories per GitHub CLI nach ~/Projects, ohne bestehende Ordner zu überschreiben.</p>
+        </div>
+        <span class="cell-meta">SSH · GITHUB CLI</span>
+      </article>
+      <article class="feature-card">
+        <div>
+          <span class="cell-num">05</span>
+          <h3>Suche, Handoffs & Schutz für Secrets</h3>
+          <p>Cmd+P / Ctrl+P durchsucht Chats, Befehle, Skills, bis zu 400 Projektdateien und Terminal-Puffer. Erkannte Tokens werden in Entwürfen und Handoffs maskiert.</p>
+        </div>
+        <span class="cell-meta">SEARCH · SECRET MASKING</span>
+      </article>
+      <article class="feature-card">
+        <div>
+          <span class="cell-num">06</span>
+          <h3>Kompiliertes Blood, nativer Host</h3>
+          <p>Zustand, Suche, Diffs und Provider-Routing laufen in Blood 0.0.26 über einem schlanken AppKit/WKWebView-Host auf macOS oder GTK 3 / WebKitGTK auf Linux.</p>
+        </div>
+        <span class="cell-meta">BLOOD 0.0.26 · NATIVE</span>
+      </article>
+    </div>
+  </section>
+
+  <section id="ablauf" class="band reveal">
+    <span class="kicker">02 / Ablauf &amp; Architektur</span>
+    <h2>Vier Schritte vom Ordner zum geprüften Diff</h2>
+    <p>Die gesamte Arbeitslogik läuft in kompiliertem Blood 0.0.26. Nur Fenster, Prozesse und WebView liegen im schlanken nativen Host.</p>
+    <div class="step-grid">
+      <div class="step-card">
+        <span class="cell-num">01</span>
+        <h3>Ordner öffnen</h3>
+        <p>Lokales Checkout wählen, GitHub-Repository importieren oder per SSH verbinden.</p>
+      </div>
+      <div class="step-card">
+        <span class="cell-num">02</span>
+        <h3>Agent wählen</h3>
+        <p>CLI-Login nutzen oder API-Binding unter Einstellungen → Providers hinterlegen.</p>
+      </div>
+      <div class="step-card">
+        <span class="cell-num">03</span>
+        <h3>Frage stellen</h3>
+        <p>Erst Kontext und Tests klären, dann gezielt Änderungen anstoßen oder verzweigen.</p>
+      </div>
+      <div class="step-card">
+        <span class="cell-num">04</span>
+        <h3>Ergebnis prüfen</h3>
+        <p>Diff ansehen, Tests im Terminal ausführen und lokale Änderungen im Browser vergleichen.</p>
+      </div>
+    </div>
+    <figure class="diagram-figure">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 312" width="920" height="312" role="img" aria-labelledby="agents-diag-title">
+<title id="agents-diag-title">Vell ADE Architektur: Sechs Agent-CLIs verbunden mit der Blood-Engine und lokalen Werkzeugen</title>
+<rect width="920" height="312" fill="#1F201C"/>
+<rect x="0.5" y="0.5" width="919" height="311" fill="none" stroke="#646651"/>
+<g>
+  <rect x="24" y="22" width="176" height="34" fill="#464739" stroke="#646651"/>
+  <text x="38" y="44" fill="#F8E6C6" font-family="ui-monospace, Menlo, monospace" font-size="13">Codex</text>
+  <path d="M200 39 C270 39 290 156 356 156" fill="none" stroke="#918F72" stroke-width="1.2" stroke-dasharray="5 5"/>
+</g>
+<g>
+  <rect x="24" y="68" width="176" height="34" fill="#464739" stroke="#646651"/>
+  <text x="38" y="90" fill="#F8E6C6" font-family="ui-monospace, Menlo, monospace" font-size="13">Claude Code</text>
+  <path d="M200 85 C270 85 290 156 356 156" fill="none" stroke="#918F72" stroke-width="1.2" stroke-dasharray="5 5"/>
+</g>
+<g>
+  <rect x="24" y="114" width="176" height="34" fill="#464739" stroke="#646651"/>
+  <text x="38" y="136" fill="#F8E6C6" font-family="ui-monospace, Menlo, monospace" font-size="13">Grok Build</text>
+  <path d="M200 131 C270 131 290 156 356 156" fill="none" stroke="#918F72" stroke-width="1.2" stroke-dasharray="5 5"/>
+</g>
+<g>
+  <rect x="24" y="160" width="176" height="34" fill="#464739" stroke="#646651"/>
+  <text x="38" y="182" fill="#F8E6C6" font-family="ui-monospace, Menlo, monospace" font-size="13">Antigravity</text>
+  <path d="M200 177 C270 177 290 156 356 156" fill="none" stroke="#918F72" stroke-width="1.2" stroke-dasharray="5 5"/>
+</g>
+<g>
+  <rect x="24" y="206" width="176" height="34" fill="#464739" stroke="#646651"/>
+  <text x="38" y="228" fill="#F8E6C6" font-family="ui-monospace, Menlo, monospace" font-size="13">Gemini CLI</text>
+  <path d="M200 223 C270 223 290 156 356 156" fill="none" stroke="#918F72" stroke-width="1.2" stroke-dasharray="5 5"/>
+</g>
+<g>
+  <rect x="24" y="252" width="176" height="34" fill="#464739" stroke="#646651"/>
+  <text x="38" y="274" fill="#F8E6C6" font-family="ui-monospace, Menlo, monospace" font-size="13">OpenCode</text>
+  <path d="M200 269 C270 269 290 156 356 156" fill="none" stroke="#918F72" stroke-width="1.2" stroke-dasharray="5 5"/>
+</g>
+<g>
+  <rect x="356" y="70" width="208" height="172" fill="#F8E6C6"/>
+  <text x="376" y="100" fill="#464739" font-family="ui-monospace, Menlo, monospace" font-size="11" letter-spacing="1.5">BLOOD 0.0.26 ENGINE</text>
+  <text x="376" y="144" fill="#1F201C" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="36" font-weight="700" letter-spacing="-2">Vell ADE</text>
+  <line x1="376" y1="162" x2="544" y2="162" stroke="#646651"/>
+  <text x="376" y="186" fill="#1F201C" font-family="ui-monospace, Menlo, monospace" font-size="12">main.blood · motion.blood</text>
+  <text x="376" y="206" fill="#464739" font-family="ui-monospace, Menlo, monospace" font-size="12">host.c · AppKit / GTK 3</text>
+  <text x="376" y="226" fill="#464739" font-family="ui-monospace, Menlo, monospace" font-size="12">127.0.0.1:8787 Remote</text>
+</g>
+<g>
+  <path d="M564 156 C630 156 648 68 700 68" fill="none" stroke="#B0A98C" stroke-width="1.2" stroke-dasharray="5 5"/>
+  <rect x="700" y="48" width="196" height="40" fill="#1F201C" stroke="#918F72"/>
+  <text x="716" y="73" fill="#F8E6C6" font-family="ui-monospace, Menlo, monospace" font-size="13">Diff &amp; Checkpoints</text>
+</g>
+<g>
+  <path d="M564 156 C630 156 648 126 700 126" fill="none" stroke="#B0A98C" stroke-width="1.2" stroke-dasharray="5 5"/>
+  <rect x="700" y="106" width="196" height="40" fill="#1F201C" stroke="#918F72"/>
+  <text x="716" y="131" fill="#F8E6C6" font-family="ui-monospace, Menlo, monospace" font-size="13">Terminal</text>
+</g>
+<g>
+  <path d="M564 156 C630 156 648 184 700 184" fill="none" stroke="#B0A98C" stroke-width="1.2" stroke-dasharray="5 5"/>
+  <rect x="700" y="164" width="196" height="40" fill="#1F201C" stroke="#918F72"/>
+  <text x="716" y="189" fill="#F8E6C6" font-family="ui-monospace, Menlo, monospace" font-size="13">Browser Preview</text>
+</g>
+<g>
+  <path d="M564 156 C630 156 648 242 700 242" fill="none" stroke="#B0A98C" stroke-width="1.2" stroke-dasharray="5 5"/>
+  <rect x="700" y="222" width="196" height="40" fill="#1F201C" stroke="#918F72"/>
+  <text x="716" y="247" fill="#F8E6C6" font-family="ui-monospace, Menlo, monospace" font-size="13">Usage &amp; Limits</text>
+</g>
+</svg>
+      <figcaption>Abb. 01 · Sechs Agent-CLIs → Vell ADE Blood-Engine → lokale Werkzeuge</figcaption>
+    </figure>
+  </section>
+
+  <section id="nutzung" class="band reveal">
+    <span class="kicker">03 / Nutzung &amp; Tastatur</span>
+    <h2>Lokale Token-Auswertung, Tastatur zuerst</h2>
+    <div class="pair">
+      <div class="frame">
+        <span class="kicker">Usage · 7 oder 30 Tage</span>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 216" width="540" height="216" role="img" aria-labelledby="usage-chart-title">
+<title id="usage-chart-title">Beispielhafte 7-Tage Token-Aktivität in Vell ADE</title>
+<rect width="540" height="216" fill="#1F201C"/>
+<line x1="32" y1="176" x2="512" y2="176" stroke="#646651" stroke-width="1"/>
+<line x1="32" y1="114" x2="512" y2="114" stroke="#464739" stroke-width="1" stroke-dasharray="4 4"/>
+<line x1="32" y1="52" x2="512" y2="52" stroke="#464739" stroke-width="1" stroke-dasharray="4 4"/>
+<rect class="anim-bar" x="50" y="128" width="20" height="48" fill="#F8E6C6" style="--delay:0ms"/>
+<rect class="anim-bar" x="73" y="144" width="20" height="32" fill="#918F72" style="--delay:30ms"/>
+<text x="62" y="198" fill="#B0A98C" font-family="ui-monospace, Menlo, monospace" font-size="12">MO</text>
+<rect class="anim-bar" x="116" y="100" width="20" height="76" fill="#F8E6C6" style="--delay:60ms"/>
+<rect class="anim-bar" x="139" y="132" width="20" height="44" fill="#918F72" style="--delay:90ms"/>
+<text x="128" y="198" fill="#B0A98C" font-family="ui-monospace, Menlo, monospace" font-size="12">DI</text>
+<rect class="anim-bar" x="182" y="114" width="20" height="62" fill="#F8E6C6" style="--delay:120ms"/>
+<rect class="anim-bar" x="205" y="118" width="20" height="58" fill="#918F72" style="--delay:150ms"/>
+<text x="194" y="198" fill="#B0A98C" font-family="ui-monospace, Menlo, monospace" font-size="12">MI</text>
+<rect class="anim-bar" x="248" y="82" width="20" height="94" fill="#F8E6C6" style="--delay:180ms"/>
+<rect class="anim-bar" x="271" y="124" width="20" height="52" fill="#918F72" style="--delay:210ms"/>
+<text x="260" y="198" fill="#B0A98C" font-family="ui-monospace, Menlo, monospace" font-size="12">DO</text>
+<rect class="anim-bar" x="314" y="88" width="20" height="88" fill="#F8E6C6" style="--delay:240ms"/>
+<rect class="anim-bar" x="337" y="110" width="20" height="66" fill="#918F72" style="--delay:270ms"/>
+<text x="326" y="198" fill="#B0A98C" font-family="ui-monospace, Menlo, monospace" font-size="12">FR</text>
+<rect class="anim-bar" x="380" y="142" width="20" height="34" fill="#F8E6C6" style="--delay:300ms"/>
+<rect class="anim-bar" x="403" y="154" width="20" height="22" fill="#918F72" style="--delay:330ms"/>
+<text x="392" y="198" fill="#B0A98C" font-family="ui-monospace, Menlo, monospace" font-size="12">SA</text>
+<rect class="anim-bar" x="446" y="118" width="20" height="58" fill="#F8E6C6" style="--delay:360ms"/>
+<rect class="anim-bar" x="469" y="136" width="20" height="40" fill="#918F72" style="--delay:390ms"/>
+<text x="458" y="198" fill="#B0A98C" font-family="ui-monospace, Menlo, monospace" font-size="12">SO</text>
+<rect x="32" y="16" width="10" height="10" fill="#F8E6C6"/>
+<text x="48" y="25" fill="#B0A98C" font-family="ui-monospace, Menlo, monospace" font-size="12">CLAUDE CODE</text>
+<rect x="160" y="16" width="10" height="10" fill="#918F72"/>
+<text x="176" y="25" fill="#B0A98C" font-family="ui-monospace, Menlo, monospace" font-size="12">CODEX</text>
+</svg>
+        <ul class="usage-list">
+          <li><strong>Übersicht:</strong> Summen, tägliche Tokens pro Agent, aktive Tage und Cache-Read-Anteil über 7 oder 30 Tage.</li>
+          <li><strong>Modelle & Projekte:</strong> Anteil je Modell sowie Token-Aufschlüsselung pro Projektordner.</li>
+          <li><strong>Kosten & Live:</strong> Anpassbare Preise pro Million Tokens und Live-Turns alle drei Sekunden.</li>
+          <li><strong>Limits & Export:</strong> Provider-Limits mit Reset-Zeiten, Warnung unter 10 % und CSV-Export.</li>
+        </ul>
+      </div>
+      <div class="frame">
+        <table>
+          <caption>Wichtige Tastenkürzel (macOS &amp; Linux)</caption>
+          <thead><tr><th scope="col">Aktion</th><th scope="col">macOS</th><th scope="col">Linux</th></tr></thead>
+          <tbody>
+            <tr><td>Projekt öffnen</td><td><kbd>⌘O</kbd></td><td><kbd>Ctrl+O</kbd></td></tr>
+            <tr><td>Neuen Chat starten</td><td><kbd>⌘N</kbd></td><td><kbd>Ctrl+N</kbd></td></tr>
+            <tr><td>Chats, Befehle & Skills suchen</td><td><kbd>⌘P</kbd></td><td><kbd>Ctrl+P</kbd></td></tr>
+            <tr><td>Änderungen prüfen (Diff)</td><td><kbd>⌘D</kbd></td><td><kbd>Ctrl+D</kbd></td></tr>
+            <tr><td>Agent oder Modell wechseln</td><td><kbd>⌃M</kbd></td><td><kbd>Ctrl+M</kbd></td></tr>
+            <tr><td>Terminal ein-/ausblenden</td><td><kbd>⌃`</kbd></td><td><kbd>Ctrl+`</kbd></td></tr>
+            <tr><td>Anfrage erlauben / ablehnen</td><td><kbd>⌥⌘Y · ⌥⌘N</kbd></td><td><kbd>Alt+Y · Alt+N</kbd></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="build" class="band reveal">
+    <span class="kicker">04 / Build</span>
+    <h2>Aus dem Quellcode bauen</h2>
+    <p>Benötigt wird Blood 0.0.26 sowie Xcode Command Line Tools &amp; Homebrew auf macOS (Apple Silicon) oder GTK 3 &amp; WebKitGTK 4.1 auf Linux.</p>
+    <div class="tablist" role="tablist" aria-label="Plattform wählen">
+      <button type="button" class="tab-btn" role="tab" id="tab-macos" aria-selected="true" aria-controls="panel-macos" tabindex="0">macOS (Apple Silicon)</button>
+      <button type="button" class="tab-btn" role="tab" id="tab-linux" aria-selected="false" aria-controls="panel-linux" tabindex="-1">Linux (GTK 3)</button>
+    </div>
+    <div id="panel-macos" class="tabpanel" role="tabpanel" aria-labelledby="tab-macos">
+      <pre role="region" aria-label="macOS Build-Befehle" tabindex="0"><code>git clone https://github.com/xyzleonn/vell.git
+cd vell
+brew install pkgconf json-glib libsoup
+export BLOOD="$(command -v blood)"
+./macos/build.sh view2
+open "$HOME/Applications/Vell.app"</code></pre>
+    </div>
+    <div id="panel-linux" class="tabpanel" role="tabpanel" aria-labelledby="tab-linux" hidden>
+      <pre role="region" aria-label="Linux Build-Befehle" tabindex="0"><code>git clone https://github.com/xyzleonn/vell.git
+cd vell
+./build.sh
+./run.sh --new</code></pre>
+    </div>
+    <div style="margin-top:24px;">
+      <details name="vell-notes">
+        <summary>Lokaler Zustand &amp; Backups</summary>
+        <p>Vell ADE speichert Chats und Einstellungen unter <code>~/.local/state/blood-workspace-2</code> (anpassbar über <code>BLOOD_WORKSPACE_STATE</code>). Vor Updates empfiehlt sich eine lokale Kopie dieses Ordners.</p>
+      </details>
+      <details name="vell-notes">
+        <summary>Remote Control</summary>
+        <p>Standardmäßig deaktiviert. Nach dem Einschalten unter Einstellungen → General läuft die Companion-Oberfläche ausschließlich auf <code>127.0.0.1:8787</code> und lässt sich über einen privaten Tunnel wie Tailscale Serve nutzen.</p>
+      </details>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap">
+  <span>Vell ADE · MIT-Lizenz</span>
+  <span>Apple Silicon &amp; Linux · Built with Blood 0.0.26</span>
+</footer>
+<script>
+(function() {
+  const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+  function activate(tab) {
+    tabs.forEach(function(t) {
+      const sel = t === tab;
+      t.setAttribute('aria-selected', sel ? 'true' : 'false');
+      t.tabIndex = sel ? 0 : -1;
+      const panel = document.getElementById(t.getAttribute('aria-controls'));
+      if (panel) panel.hidden = !sel;
+    });
+  }
+  tabs.forEach(function(tab, idx) {
+    tab.addEventListener('click', function() { activate(tab); });
+    tab.addEventListener('keydown', function(e) {
+      if (e.key === 'ArrowRight') { const n = tabs[(idx + 1) % tabs.length]; activate(n); n.focus(); }
+      else if (e.key === 'ArrowLeft') { const p = tabs[(idx - 1 + tabs.length) % tabs.length]; activate(p); p.focus(); }
+      else if (e.key === 'Home') { activate(tabs[0]); tabs[0].focus(); }
+      else if (e.key === 'End') { activate(tabs[tabs.length - 1]); tabs[tabs.length - 1].focus(); }
+    });
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,59 @@
+/// Vell Nocturne · Bloodyframes animated hero scene (60 fps, 3:1 woodcut panorama)
+/// Copy to an external folder as `scene.blood` and run:
+///   bf inspect vell-nocturne-film
+///   bf strip vell-nocturne-film 0s..4s --count 12 --out sheet.png
+///   bf render vell-nocturne-film vell-nocturne.mp4
+namespace scene
+
+const DISPLAY: bf.Font = bf.Font { family: "Helvetica Neue", size: 112.0, weight: 700 }
+const MONO: bf.Font = bf.Font { family: "OpenMono", size: 20.0, weight: 400 }
+
+const INK: str = "#1F201C"
+const PINE: str = "#464739"
+const MOSS: str = "#646651"
+const LICHEN: str = "#918F72"
+const MIST: str = "#B0A98C"
+const MOON: str = "#F8E6C6"
+
+pub fn film() -> bf.Film {
+    bf.Film { width: 1200, height: 400, fps: 60, seconds: 5.0, background: INK }
+}
+
+pub fn draw(f: bf.Frame) -> bf.Svg needs { bf.Renderer } {
+    let title_y = f.move_to(0.1, 0.85, 224.0, 202.0, .Spring { stiffness: 190.0, damping: 20.0 })
+    let title_op = f.move_to(0.1, 0.55, 0.0, 1.0, .EaseOut)
+    let sub_op = f.move_to(0.45, 0.95, 0.0, 1.0, .EaseOut)
+    let mist_x = ((f.seconds / 5.0) * 6.28318).sin() * 14.0
+    let bough_deg = ((f.seconds / 5.0) * 6.28318).sin() * -0.8
+    let star_a = 0.55 + 0.4 * ((f.seconds * 1.9).sin())
+    let star_b = 0.55 + 0.4 * ((f.seconds * 1.4 + 1.2).sin())
+
+    bf.svg"""
+    <rect width="1200" height="400" fill="$INK"/>
+    <circle cx="520" cy="64" r="2.4" fill="$MOON" opacity="$star_a"/>
+    <circle cx="624" cy="92" r="3.2" fill="$MOON" opacity="$star_b"/>
+    <circle cx="718" cy="54" r="2.0" fill="$MIST" opacity="$star_a"/>
+    <circle cx="964" cy="162" r="112" fill="$MOON"/>
+    <path d="M0 318 L180 312 L380 302 L500 264 L660 232 L780 282 L960 294 L1200 296 L1200 400 L0 400 Z" fill="$MOSS"/>
+    <path d="M660 232 L708 264 L680 260 Z" fill="$MOON" opacity="0.88"/>
+    <g transform="translate($mist_x 0)">
+        <path d="M-24 328 Q260 298 520 326 T1040 330 L1224 320 L1224 400 L-24 400 Z" fill="$MIST" opacity="0.42"/>
+    </g>
+    <path d="M0 346 Q290 318 610 316 T1200 328 L1200 400 L0 400 Z" fill="$PINE"/>
+    <rect y="376" width="1200" height="24" fill="$INK"/>
+    <g transform="rotate($bough_deg 1200 280)">
+        <path d="M1170 330 C1084 300 1010 290 928 302 C886 308 844 328 804 352" fill="none" stroke="$INK" stroke-width="15" stroke-linecap="round"/>
+        <path d="M1012 96 C978 96 958 118 960 150 C964 226 978 274 1006 288 L1064 310 C1084 318 1094 306 1086 286 C1078 252 1084 212 1072 178 C1058 148 1054 110 1012 96 Z" fill="$INK"/>
+        <circle cx="992" cy="138" r="10" fill="$MOON"/>
+        <circle cx="1028" cy="138" r="10" fill="$MOON"/>
+        <circle cx="992" cy="138" r="5" fill="$INK"/>
+        <circle cx="1028" cy="138" r="5" fill="$INK"/>
+    </g>
+    <g opacity="$title_op">
+        <text x="64" y="$title_y" $DISPLAY fill="$MOON">Vell</text>
+    </g>
+    <g opacity="$sub_op">
+        <text x="68" y="246" $MONO fill="$MIST">DESKTOP WORKSPACE FOR CODING WITH AGENTS</text>
+    </g>
+    """
+}

@@ -1,0 +1,189 @@
+namespace vell_site
+
+// Deterministic 60Hz fixed-point motion curves computed in Blood.
+// Emits calm, one-shot entrance, scroll-reveal, and chart-rise @keyframes
+// strictly inside @media (prefers-reduced-motion: no-preference).
+
+@derive(Copy)
+pub struct MotionSpec {
+    pub from_val: i64
+    pub to_val: i64
+    pub duration_ms: u64
+    pub stiffness: u64
+    pub damping: u64
+}
+
+pub fn motion_clamp_u64(v: u64, lo: u64, hi: u64) -> u64 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+pub fn motion_clamp_i64(v: i64, lo: i64, hi: i64) -> i64 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+pub fn motion_eval_easing_permille(easing: str, step: u64, total: u64) -> i64 {
+    if total == 0 || step >= total { return 1000 }
+    if step == 0 { return 0 }
+    let t = (step * 1000 / total).to_i64()
+    let inv = 1000 - t
+    match easing {
+        "linear" => t
+        "ease_out_expo" => {
+            let p2 = (inv * inv) / 1000
+            let p4 = (p2 * p2) / 1000
+            let p5 = (p4 * inv) / 1000
+            1000 - p5
+        }
+        _ => {
+            // ease_out_cubic: 1 - (1 - t)^3
+            let p2 = (inv * inv) / 1000
+            let p3 = (p2 * inv) / 1000
+            1000 - p3
+        }
+    }
+}
+
+pub fn motion_spring_permille_curve(steps: u64, stiffness: u64, damping: u64) -> Vec<i64> {
+    let out: Vec<i64> = []
+    if steps <= 1 { return [1000] }
+    let pos: i64 = 0
+    let vel: i64 = 0
+    let k = motion_clamp_u64(stiffness, 60, 600).to_i64()
+    let c = motion_clamp_u64(damping, 6, 60).to_i64()
+    for i in 0..steps {
+        if i + 1 == steps {
+            out.push(1000)
+        } else {
+            let force = (1000 - pos) * k / 100
+            let drag = vel * c / 10
+            let acc = force - drag
+            vel += (acc * 16) / 1000
+            pos += (vel * 16) / 1000
+            out.push(pos)
+        }
+    }
+    move out
+}
+
+pub fn motion_frames(easing: str, spec: MotionSpec, reduce_motion: bool) -> Vec<i64> {
+    if reduce_motion {
+        return [spec.to_val]
+    }
+    let dur = motion_clamp_u64(spec.duration_ms, 60, 2000)
+    let steps = motion_clamp_u64((dur + 8) / 16, 3, 120)
+    let permilles: Vec<i64> = if easing == "spring" {
+        motion_spring_permille_curve(steps, spec.stiffness, spec.damping)
+    } else {
+        let p: Vec<i64> = []
+        for i in 1..steps + 1 {
+            p.push(motion_eval_easing_permille(easing, i, steps))
+        }
+        move p
+    }
+    let out: Vec<i64> = []
+    let span = spec.to_val - spec.from_val
+    for pm in permilles {
+        out.push(spec.from_val + (span * pm) / 1000)
+    }
+    move out
+}
+
+priv fn motion_fmt_fixed3(v: i64) -> str {
+    let neg = v < 0
+    let abs_v = if neg { 0 - v } else { v }
+    let whole = abs_v / 1000
+    let frac = abs_v % 1000
+    let pad = if frac < 10 {
+        "00"
+    } else if frac < 100 {
+        "0"
+    } else {
+        ""
+    }
+    let sign = if neg { "-" } else { "" }
+    "$sign$whole.$pad$frac"
+}
+
+priv fn motion_emit_translate_y(name: str, easing: str, spec: MotionSpec) -> str {
+    let frames = motion_frames(easing, spec, false)
+    let n = frames.len()
+    let out = "@keyframes $name {\n"
+    out.push("  0% { opacity: 0; transform: translateY(${spec.from_val}px); }\n")
+    let stops: u64 = 10
+    for s in 1..stops {
+        let pct = s * 10
+        let idx = (s * (n - 1)) / stops
+        let val = frames[idx]
+        let op = motion_fmt_fixed3(motion_clamp_i64(pct.to_i64() * 14, 0, 1000))
+        out.push("  ${pct}% { opacity: $op; transform: translateY(${val}px); }\n")
+    }
+    out.push("  100% { opacity: 1; transform: translateY(${spec.to_val}px); }\n")
+    out.push("}\n")
+    move out
+}
+
+priv fn motion_emit_scale_y(name: str, easing: str, spec: MotionSpec) -> str {
+    let frames = motion_frames(easing, spec, false)
+    let n = frames.len()
+    let out = "@keyframes $name {\n"
+    let start_s = motion_fmt_fixed3(spec.from_val)
+    out.push("  0% { transform: scaleY($start_s); }\n")
+    let stops: u64 = 10
+    for s in 1..stops {
+        let pct = s * 10
+        let idx = (s * (n - 1)) / stops
+        let sc = motion_fmt_fixed3(frames[idx])
+        out.push("  ${pct}% { transform: scaleY($sc); }\n")
+    }
+    let end_s = motion_fmt_fixed3(spec.to_val)
+    out.push("  100% { transform: scaleY($end_s); }\n")
+    out.push("}\n")
+    move out
+}
+
+pub fn motion_stylesheet() -> str {
+    let hero_spec = MotionSpec {
+        from_val: 16,
+        to_val: 0,
+        duration_ms: 560,
+        stiffness: 200,
+        damping: 22,
+    }
+    let reveal_spec = MotionSpec {
+        from_val: 14,
+        to_val: 0,
+        duration_ms: 480,
+        stiffness: 220,
+        damping: 24,
+    }
+    let bar_spec = MotionSpec {
+        from_val: 80,
+        to_val: 1000,
+        duration_ms: 680,
+        stiffness: 180,
+        damping: 18,
+    }
+
+    let out = "/* Motion curves computed in Blood (site/motion.blood) */\n"
+    out.push(motion_emit_translate_y("nocturne-enter", "spring", hero_spec))
+    out.push(motion_emit_translate_y("nocturne-reveal", "ease_out_cubic", reveal_spec))
+    out.push(motion_emit_scale_y("nocturne-bar-rise", "spring", bar_spec))
+    out.push("\n@media (prefers-reduced-motion: no-preference) {\n")
+    out.push("  .hero-banner { animation: nocturne-enter 560ms linear both; }\n")
+    out.push("  .hero-intro { animation: nocturne-enter 560ms linear 80ms both; }\n")
+    out.push("  .reveal { animation: nocturne-reveal 480ms linear both; }\n")
+    out.push("  @supports (animation-timeline: view()) {\n")
+    out.push("    .reveal {\n")
+    out.push("      animation: nocturne-reveal linear both;\n")
+    out.push("      animation-timeline: view();\n")
+    out.push("      animation-range: entry 6% cover 24%;\n")
+    out.push("    }\n")
+    out.push("  }\n")
+    out.push("  .anim-bar {\n")
+    out.push("    transform-box: fill-box;\n")
+    out.push("    transform-origin: bottom center;\n")
+    out.push("    animation: nocturne-bar-rise 680ms linear var(--delay, 0s) both;\n")
+    out.push("  }\n")
+    out.push("}\n")
+    move out
+}

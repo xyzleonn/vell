@@ -1,0 +1,5 @@
+Package {
+    name: "vell_site"
+    entry: "vell_site.main"
+    toolchain: "0.0.26"
+}

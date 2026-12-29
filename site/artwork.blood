@@ -1,0 +1,80 @@
+namespace vell_site
+
+// Procedural Vell Nocturne SVG diagrams generated in Blood.
+// Strictly uses the 6 Nocturne tones, sharp hairline geometry, and accessible markup.
+
+pub fn artwork_agents_svg() -> str {
+    let agents: Vec<str> = ["Codex", "Claude Code", "Grok Build", "Antigravity", "Gemini CLI", "OpenCode"]
+    let tools: Vec<str> = ["Diff &amp; Checkpoints", "Terminal", "Browser Preview", "Usage &amp; Limits"]
+    let out = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 920 312\" width=\"920\" height=\"312\" role=\"img\" aria-labelledby=\"agents-diag-title\">\n"
+    out.push("<title id=\"agents-diag-title\">Vell ADE Architektur: Sechs Agent-CLIs verbunden mit der Blood-Engine und lokalen Werkzeugen</title>\n")
+    out.push("<rect width=\"920\" height=\"312\" fill=\"$COLOR_INK\"/>\n")
+    out.push("<rect x=\"0.5\" y=\"0.5\" width=\"919\" height=\"311\" fill=\"none\" stroke=\"$COLOR_MOSS\"/>\n")
+
+    for i in 0..agents.len() {
+        let y = 22 + (i.to_i64() * 46)
+        let mid_y = y + 17
+        let name = agents[i].clone()
+        out.push("<g>\n")
+        out.push("  <rect x=\"24\" y=\"$y\" width=\"176\" height=\"34\" fill=\"$COLOR_PINE\" stroke=\"$COLOR_MOSS\"/>\n")
+        out.push("  <text x=\"38\" y=\"${y + 22}\" fill=\"$COLOR_MOON\" font-family=\"ui-monospace, Menlo, monospace\" font-size=\"13\">$name</text>\n")
+        out.push("  <path d=\"M200 $mid_y C270 $mid_y 290 156 356 156\" fill=\"none\" stroke=\"$COLOR_LICHEN\" stroke-width=\"1.2\" stroke-dasharray=\"5 5\"/>\n")
+        out.push("</g>\n")
+    }
+
+    out.push("<g>\n")
+    out.push("  <rect x=\"356\" y=\"70\" width=\"208\" height=\"172\" fill=\"$COLOR_MOON\"/>\n")
+    out.push("  <text x=\"376\" y=\"100\" fill=\"$COLOR_PINE\" font-family=\"ui-monospace, Menlo, monospace\" font-size=\"11\" letter-spacing=\"1.5\">BLOOD 0.0.26 ENGINE</text>\n")
+    out.push("  <text x=\"376\" y=\"144\" fill=\"$COLOR_INK\" font-family=\"Helvetica Neue, Helvetica, Arial, sans-serif\" font-size=\"36\" font-weight=\"700\" letter-spacing=\"-2\">Vell ADE</text>\n")
+    out.push("  <line x1=\"376\" y1=\"162\" x2=\"544\" y2=\"162\" stroke=\"$COLOR_MOSS\"/>\n")
+    out.push("  <text x=\"376\" y=\"186\" fill=\"$COLOR_INK\" font-family=\"ui-monospace, Menlo, monospace\" font-size=\"12\">main.blood · motion.blood</text>\n")
+    out.push("  <text x=\"376\" y=\"206\" fill=\"$COLOR_PINE\" font-family=\"ui-monospace, Menlo, monospace\" font-size=\"12\">host.c · AppKit / GTK 3</text>\n")
+    out.push("  <text x=\"376\" y=\"226\" fill=\"$COLOR_PINE\" font-family=\"ui-monospace, Menlo, monospace\" font-size=\"12\">127.0.0.1:8787 Remote</text>\n")
+    out.push("</g>\n")
+
+    for i in 0..tools.len() {
+        let y = 48 + (i.to_i64() * 58)
+        let mid_y = y + 20
+        let label = tools[i].clone()
+        out.push("<g>\n")
+        out.push("  <path d=\"M564 156 C630 156 648 $mid_y 700 $mid_y\" fill=\"none\" stroke=\"$COLOR_MIST\" stroke-width=\"1.2\" stroke-dasharray=\"5 5\"/>\n")
+        out.push("  <rect x=\"700\" y=\"$y\" width=\"196\" height=\"40\" fill=\"$COLOR_INK\" stroke=\"$COLOR_LICHEN\"/>\n")
+        out.push("  <text x=\"716\" y=\"${y + 25}\" fill=\"$COLOR_MOON\" font-family=\"ui-monospace, Menlo, monospace\" font-size=\"13\">$label</text>\n")
+        out.push("</g>\n")
+    }
+
+    out.push("</svg>\n")
+    move out
+}
+
+pub fn artwork_usage_svg() -> str {
+    let days: Vec<str> = ["MO", "DI", "MI", "DO", "FR", "SA", "SO"]
+    let claude_vals: Vec<i64> = [48, 76, 62, 94, 88, 34, 58]
+    let codex_vals: Vec<i64> = [32, 44, 58, 52, 66, 22, 40]
+    let out = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 540 216\" width=\"540\" height=\"216\" role=\"img\" aria-labelledby=\"usage-chart-title\">\n"
+    out.push("<title id=\"usage-chart-title\">Beispielhafte 7-Tage Token-Aktivität in Vell ADE</title>\n")
+    out.push("<rect width=\"540\" height=\"216\" fill=\"$COLOR_INK\"/>\n")
+    out.push("<line x1=\"32\" y1=\"176\" x2=\"512\" y2=\"176\" stroke=\"$COLOR_MOSS\" stroke-width=\"1\"/>\n")
+    out.push("<line x1=\"32\" y1=\"114\" x2=\"512\" y2=\"114\" stroke=\"$COLOR_PINE\" stroke-width=\"1\" stroke-dasharray=\"4 4\"/>\n")
+    out.push("<line x1=\"32\" y1=\"52\" x2=\"512\" y2=\"52\" stroke=\"$COLOR_PINE\" stroke-width=\"1\" stroke-dasharray=\"4 4\"/>\n")
+
+    for i in 0..days.len() {
+        let bx = 50 + (i.to_i64() * 66)
+        let ch = claude_vals[i]
+        let xh = codex_vals[i]
+        let cy = 176 - ch
+        let xy = 176 - xh
+        let del_ms = i * 60
+        let day = days[i].clone()
+        out.push("<rect class=\"anim-bar\" x=\"$bx\" y=\"$cy\" width=\"20\" height=\"$ch\" fill=\"$COLOR_MOON\" style=\"--delay:${del_ms}ms\"/>\n")
+        out.push("<rect class=\"anim-bar\" x=\"${bx + 23}\" y=\"$xy\" width=\"20\" height=\"$xh\" fill=\"$COLOR_LICHEN\" style=\"--delay:${del_ms + 30}ms\"/>\n")
+        out.push("<text x=\"${bx + 12}\" y=\"198\" fill=\"$COLOR_MIST\" font-family=\"ui-monospace, Menlo, monospace\" font-size=\"12\">$day</text>\n")
+    }
+
+    out.push("<rect x=\"32\" y=\"16\" width=\"10\" height=\"10\" fill=\"$COLOR_MOON\"/>\n")
+    out.push("<text x=\"48\" y=\"25\" fill=\"$COLOR_MIST\" font-family=\"ui-monospace, Menlo, monospace\" font-size=\"12\">CLAUDE CODE</text>\n")
+    out.push("<rect x=\"160\" y=\"16\" width=\"10\" height=\"10\" fill=\"$COLOR_LICHEN\"/>\n")
+    out.push("<text x=\"176\" y=\"25\" fill=\"$COLOR_MIST\" font-family=\"ui-monospace, Menlo, monospace\" font-size=\"12\">CODEX</text>\n")
+    out.push("</svg>\n")
+    move out
+}
