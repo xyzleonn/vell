@@ -33,7 +33,11 @@ mkdir -p -- "$(dirname -- "$launcher")" "$applications"
 quoted_launcher=$(printf '%s' "$launcher" | sed 's/\\/\\\\\\\\/g; s/["`$]/\\\\&/g; s/%/%%/g')
 stage_dir=$(mktemp -d "$applications/.$id.XXXXXX")
 staged="$stage_dir/$id.desktop"
-trap 'rm -f -- "$staged"; rmdir "$stage_dir"' EXIT HUP INT TERM
+trap 'rm -f -- "$staged"; rmdir "$stage_dir"' EXIT
+# A signal must end the installation, not only its cleanup.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 cat > "$staged" <<EOF
 [Desktop Entry]
 Type=Application

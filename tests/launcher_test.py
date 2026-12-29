@@ -59,6 +59,17 @@ exit 17""")
                              [str(self.state / "blood-workspace-2"), str(self.root / "view2"), "my project"])
         self.assertEqual(self.launch(self.root / "run.sh"), ["", str(self.root / "view")])
 
+    def test_signal_stops_the_installation(self):
+        applications = self.root / "test home/data/applications"
+        (applications / "vell.desktop").unlink()
+        self.vell.unlink()
+        self.script("desktop-file-validate", "kill -TERM $PPID; sleep 1")
+        result = subprocess.run([self.root / "install.sh", "view2"], env=self.env,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.assertEqual(result.returncode, 143)
+        self.assertFalse(self.vell.is_symlink())
+        self.assertEqual(list(applications.iterdir()), [])
+
     def test_preserve_unmanaged_command(self):
         self.vell.unlink()
         self.vell.write_text("unrelated")
