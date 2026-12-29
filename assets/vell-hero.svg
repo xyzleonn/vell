@@ -22,7 +22,6 @@
   <g clip-path="url(#frame)">
     <rect width="1280" height="336" fill="#17181b"/>
     <rect width="1280" height="336" fill="url(#grid)"/>
-    <rect x="417" width="446" height="336" fill="#17181b"/>
     <use href="#traces"/><use href="#traces" transform="translate(1280 336) rotate(180)"/>
     <g fill="#f2f1ec" transform="translate(466 74) scale(1.38)">
       <use href="#eye"/><g class="wink"><use href="#eye" transform="translate(100 0) scale(-1 1)"/></g>
