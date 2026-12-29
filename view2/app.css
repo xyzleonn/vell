@@ -621,12 +621,14 @@ dialog::backdrop { background: var(--veil); }
 .sheet .outline { min-height: 1.75rem; height: auto; white-space: normal; font-size: .875rem; }
 .sheet .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s4); }
 .sheet #visual-tabs { justify-content: flex-start; }
-.sheet > .rows { flex: 1 1 auto; min-height: 6rem; overflow: auto; margin: 0 calc(-1 * var(--s5)) calc(-1 * var(--s5)); }
+.sheet > .rows { flex: 1 1 auto; min-height: 6rem; padding-bottom: 1px; overflow: auto; margin: 0 calc(-1 * var(--s5)) calc(-1 * var(--s5)); }
 .rows .none { padding: var(--s4) var(--s5); }
 .rows .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rows small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .8125rem; color: var(--faint); }
 .sheet textarea { width: 100%; padding: var(--s4) var(--s5); border: var(--frame-width) solid var(--line); border-radius: var(--radius); background: var(--hover); resize: vertical; }
-#skills > .rows, #words > .rows { height: 60vh; }
+/* As tall as the list. Held at the top, so that the search field stays put while the list shrinks. */
+#skills, #words, #github { margin-top: 14vh; }
+#skills > .rows, #words > .rows, #github > .rows { max-height: 60vh; }
 .word { display: grid; grid-template-columns: minmax(0, min(11rem, 40%)) minmax(0, 1fr) auto; gap: var(--s6); padding: var(--s3) var(--s5); border-radius: var(--radius); font-size: .875rem; }
 .word:hover { background: var(--hover); } .word > span:nth-child(2) { color: var(--muted); overflow-wrap: anywhere; }
 .word .label { white-space: normal; overflow-wrap: anywhere; } .word .only { height: 1.25rem; }
@@ -637,7 +639,6 @@ dialog::backdrop { background: var(--veil); }
 #issue-list summary { display: flex; align-items: center; gap: var(--s5); min-height: 2.125rem; padding: 0 var(--s5); }
 #issue-list summary::before { flex: none; margin: 0; } #issue-list summary .label { flex: 1; }
 .number { color: var(--faint); font-variant-numeric: tabular-nums; font-size: .875rem; }
-#github > .rows { height: 60vh; }
 #github-form { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--s5); padding: var(--s6); border: var(--frame-width) solid var(--line); border-radius: var(--radius); }
 #github-form .row { display: flex; flex-wrap: wrap; gap: var(--s4); width: 100%; }
 #github-form small { font-size: .8125rem; color: var(--faint); }
