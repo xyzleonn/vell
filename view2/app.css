@@ -354,6 +354,7 @@ details[open] > summary::before { transform: rotate(45deg); }
 #approval { margin-bottom: var(--s4); padding: var(--s7) var(--s8); background: var(--raised); border: var(--frame-width) solid color-mix(in srgb, var(--yellow) 45%, transparent); border-radius: var(--radius); }
 #approval pre { max-height: 14rem; overflow: auto; font: .875rem/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 #approval div { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s6); }
+#approval button { max-width: 100%; height: auto; min-height: 2rem; white-space: normal; }
 #approval button:not(.primary) { background: var(--hover); }
 #approval button:not(.primary):hover { background: var(--on); }
 #tasks {
@@ -617,7 +618,7 @@ dialog::backdrop { background: var(--veil); }
 .sheet { width: min(38rem, 92vw); max-height: 80vh; padding: var(--s8) var(--s10) var(--s10); overflow: auto; overflow-wrap: anywhere; }
 .sheet[open] { display: flex; flex-direction: column; gap: var(--s6); }
 .sheet header { display: flex; align-items: center; gap: var(--s4); margin-right: calc(-1 * var(--s4)); }
-.sheet h2 { flex: 1; font-size: 1rem; font-weight: 600; }
+.sheet h2 { flex: 1; font-size: 1rem; font-weight: 600; overflow-wrap: break-word; }
 .sheet > * { flex: none; }
 .sheet .foot, .none { font-size: .875rem; color: var(--faint); }
 .sheet .outline { min-height: 1.75rem; height: auto; white-space: normal; font-size: .875rem; }
@@ -644,6 +645,7 @@ dialog::backdrop { background: var(--veil); }
 #github-form { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--s5); padding: var(--s6); border: var(--frame-width) solid var(--line); border-radius: var(--radius); }
 #github-form .row { display: flex; flex-wrap: wrap; gap: var(--s4); width: 100%; }
 #github-form small { font-size: .8125rem; color: var(--faint); }
+#github-link { max-width: 100%; height: auto; min-height: 2rem; white-space: normal; }
 #github-actions { display: flex; flex-wrap: wrap; gap: var(--s4); }
 #github-actions[hidden] { display: none; }
 [data-page="github"] button { font-size: .875rem; }
@@ -920,7 +922,7 @@ button:active:not(:disabled) { scale: .96; }
 #ctx dd { font-variant-numeric: tabular-nums; font-weight: 500; }
 #ctx p { color: var(--muted); margin-top: var(--s3); overflow-wrap: anywhere; }
 #ctx .track { height: 4px; } #ctx .track.high i { background: var(--yellow); } #ctx .track.full i { background: var(--red); }
-#ctx dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s4); margin-top: var(--s6); }
+#ctx dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(min(5.5rem, 100%), 30%), 1fr)); gap: var(--s4); margin-top: var(--s6); }
 #ctx dt { font-size: .8125rem; color: var(--faint); } #ctx dd { margin: 0; }
 #ctx .links { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s4); } #ctx .outline { height: 1.75rem; font-size: .875rem; }
 
@@ -1074,7 +1076,8 @@ svg.logo { fill: currentColor; stroke: none; fill-rule: evenodd; }
 #visual-tabs [aria-pressed="true"] { background: var(--on); }
 #branch-message, #ctx p { overflow-wrap: anywhere; white-space: pre-wrap; }
 
-#review { overflow: auto; overflow-wrap: anywhere; padding: var(--panel-padding); }
+/* A full panel shrinks its rows to min-height, and the text of a row would run into the next one. */
+#review { overflow: auto; overflow-wrap: anywhere; padding: var(--panel-padding); grid-auto-rows: max-content; }
 #review, #merge-list, #merge-list article, .merge-result { display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: var(--s6); }
 #review h2 { font-size: 1rem; }
 #review h2:not(:first-child), #merge-list article { border-top: 1px solid var(--line); padding-top: var(--s8); }

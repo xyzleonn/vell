@@ -178,6 +178,40 @@ if (document.querySelector("#ptabs")) setTimeout(async () => {
     fits(id, $(id), "12rem");
   }
   showPanel(null);
+  // Every line of a text has to stay inside its element, and short words stay whole.
+  const holds = (name, node) => {
+    const text = document.createRange();
+    text.selectNodeContents(node);
+    const box = node.getBoundingClientRect(), lines = text.getBoundingClientRect();
+    check(name + " holds its text", lines.top >= box.top - 2 && lines.bottom <= box.bottom + 2 && lines.right <= box.right + 1);
+  };
+  const whole = (name, node) => {
+    const word = document.createRange(), at = node.textContent.lastIndexOf(" ") + 1;
+    word.setStart(node.firstChild, at);
+    word.setEnd(node.firstChild, node.textContent.length);
+    check(name + " keeps its words whole", new Set([...word.getClientRects()].map(r => r.top)).size === 1);
+  };
+  showPanel("review");
+  $("review").style.cssText = "width: 9rem; height: 14rem; flex: none";
+  holds("the QA switch", $("qa-auto").closest("label"));
+  $("review").style.cssText = "";
+  showPanel("ctx");
+  $("ctx").style.width = "12rem";
+  for (const dt of $("ctx").querySelectorAll("dt")) whole("context figure " + dt.textContent, dt);
+  $("ctx").style.width = "";
+  showPanel(null);
+  $("pulls").style.width = "18rem";
+  $("pulls").showModal();
+  whole("the pull request heading", $("pulls-title"));
+  $("pulls").close();
+  $("pulls").style.width = "";
+  openSettings("github");
+  fits("token form", $("github-form"), "9rem");
+  $("settings").close();
+  ask("narrow");
+  for (const button of $("approval").querySelectorAll("button")) button.textContent = "Allow this for the whole session";
+  fits("approval", $("approval"), "11rem");
+  receive({ kind: "approval", key: model.selected, data: "{}" });
   $("palette").style.maxHeight = "12rem";
   openPalette();
   check("command list scrolls inside a short window", $("palette").scrollHeight <= $("palette").clientHeight + 1);
