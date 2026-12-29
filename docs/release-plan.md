@@ -29,7 +29,33 @@ Scope covers the installed Linux launcher and the shared Vell interface. Preserv
 - Test authenticated GitHub import, a remote SSH project and one real provider with test accounts. Keep credentials and prompts out of logs. Block publication on data loss, unintended execution, crashes, inaccessible actions or failed restore.
 - Tag only a tested revision. Record the previous working revision and preserve a private backup of state before upgrading. If a regression appears, stop rollout, restore the previous app and verify opening a copy of the saved state before resuming.
 
-## Verification record
+## Publish a beta
+
+1. Set the version in `updater.blood` and write `docs/releases/<version>.md`.
+2. Push to `main` and wait for CI to pass on that commit.
+3. Tag the same commit, push only that tag and create the prerelease from the notes.
+
+```sh
+git tag -a v0.1.0-beta.1 -m "Vell 0.1.0-beta.1" <commit>
+git push origin v0.1.0-beta.1
+gh release create v0.1.0-beta.1 --verify-tag --prerelease --title "Vell 0.1.0-beta.1" --notes-file docs/releases/0.1.0-beta.1.md
+```
+
+## Verification record for 0.1.0-beta.1
+
+Code of `cb58a60`, built with Blood 0.0.26. All agents were fixtures.
+
+| Check | Result |
+| --- | --- |
+| Linux CI on Ubuntu 24.04 | [Passed](https://github.com/xyzleonn/vell/actions/runs/52434658826): check, lint, engine, Python, JS and automation tests, GTK smoke of both interfaces |
+| macOS on Apple Silicon: check, lint and engine tests | Passed, zero lint findings, 121 tests |
+| macOS: Python tests, including the remote server and automations | 56 passed |
+| macOS: remote JS and native smoke | 11 passed, smoke passed |
+| macOS: three restarts with a new automation after each | All three automations kept |
+
+**Not part of these checks:** real provider accounts, GitHub import with a real sign-in, a real SSH host, VoiceOver, macOS dictation with a real microphone, and notarization.
+
+## Verification record before the beta
 
 Tested on Linux x86-64 with Blood 0.0.23, a user-local GTK 3/WebKitGTK 4.1 toolchain and Xvfb. The local test setup used a private library search path, excluded loopback requests from the proxy, and added Zenity to the legacy fixture’s login PATH. No local dependency paths are required by the committed code.
 
@@ -43,4 +69,4 @@ Tested on Linux x86-64 with Blood 0.0.23, a user-local GTK 3/WebKitGTK 4.1 toolc
 | GTK smoke, both interfaces | Launch and restore passed with fixture providers |
 | Visual checks | Light desktop at 1280 × 800, empty state at 880 × 620, dark high contrast with reduced motion and 125% type at 820 × 610 |
 
-**Release status** is pending macOS validation, authenticated service checks and verification of the actual distribution package. No release was published.
+No release was published from this state.

@@ -72,13 +72,13 @@ Open **Usage** in the sidebar to see what Claude Code and Codex used over the la
 | Tokens | New input, cached input and output, with daily totals |
 | Models | Each model’s share and token breakdown |
 | Projects | Tokens per project folder |
-| Costs | A calculator that uses the prices you enter per million tokens, and a chart of daily cost |
+| Costs | A calculator with prices per million tokens that you can change, and a chart of daily cost |
 | Live | Active and up to 40 recent turns per open chat, refreshed every three seconds. Estimates use saved or listed rates. Unpriced turns are excluded from the total. |
 | Limits | The limits your providers report and when they reset |
 
 **Export CSV** saves the daily counts of the selected period to your Downloads folder. Vell warns you once when a limit window drops under 10%.
 
-Costs are estimates, not bills. Vell ships no price list and excludes subscription fees. The prices you enter are saved on this computer.
+Costs are estimates, not bills, and exclude subscription fees. Vell knows the API list prices of some Claude and OpenAI models. Prices you enter replace them and are saved on this computer.
 
 <p align="center">
   <img src="assets/vell-usage.png" width="640" alt="Usage overview with sample data: token totals and a daily chart split by agent">
@@ -147,10 +147,10 @@ Vell keeps its state in `~/.local/state/blood-workspace-2` by default. Older Vie
 
 ## Beta
 
-The version is under **Settings → General → Updates**. This beta is for people who build Vell from source, and its updates follow the `main` branch.
+The version is under **Settings → General → Updates**. This beta is for people who build Vell from source. Updates follow the `main` branch, so clone the repository instead of downloading an archive or checking out a tag. The [release notes](docs/releases/0.1.0-beta.1.md) list what is in it.
 
 - **Platforms:** Macs with Apple Silicon, and Linux. There is no Intel Mac or Windows version and no app to download.
-- **Tested:** CI builds Vell on Linux and runs the engine, server and interface tests there. There is no CI for the Mac app yet; its tests are run by hand. All automated tests use stand-ins for the agents, not real accounts.
+- **Tested:** CI builds Vell on Linux and runs the engine, automation and interface tests there. There is no CI for the Mac app yet; its tests are run by hand. All automated tests use stand-ins for the agents, not real accounts.
 - **Not tested yet:** VoiceOver, and dictation with a real microphone on macOS.
 - **Agents act on your files.** Use Git, review changes and start with **Ask before everything** in projects you care about.
 
@@ -162,7 +162,7 @@ cp -R "$HOME/.local/state/blood-workspace-2" "$HOME/vell-backup-$(date +%Y-%m-%d
 
 The copy holds your chats and any API keys you saved in Vell, so do not share it. To go back, quit Vell and put the copy in place of the original folder.
 
-**Found a bug?** [Open an issue](https://github.com/xyzleonn/vell/issues) with the Vell version, your macOS or Linux version, the agent you used and the steps. Remove API keys, private code and personal paths from logs and screenshots first.
+**Found a bug?** [Report it](https://github.com/xyzleonn/vell/issues/new?template=bug_report.yml), and remove API keys, private code and personal paths from logs and screenshots first. For a security problem, follow the [security policy](SECURITY.md).
 
 ## Development
 

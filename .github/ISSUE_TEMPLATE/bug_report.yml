@@ -1,0 +1,50 @@
+name: Bug report
+description: Something in Vell does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Remove API keys, private code and personal paths from text and screenshots.
+        Found a security problem? Follow the [security policy](https://github.com/xyzleonn/vell/blob/main/SECURITY.md) instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What went wrong?
+      description: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again?
+      placeholder: |
+        1. Open a project
+        2. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Vell version
+      description: Shown under Settings → General → Updates. If you can, add the commit from `git rev-parse --short HEAD`.
+      placeholder: 0.1.0-beta.1, cb58a60
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: macOS 27.3 on an M3, or Ubuntu 24.04 with GNOME
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Agent and its version
+      description: Leave this empty if the problem has nothing to do with an agent.
+      placeholder: Codex, Claude Code, an API binding…
+  - type: textarea
+    id: extra
+    attributes:
+      label: Logs or screenshots
