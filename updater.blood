@@ -3,6 +3,9 @@ namespace workbench
 // Updating a Vell built from source. A Mac app rebuilds itself from the checkout it came from (macos/update.sh);
 // on Linux Vell runs from the checkout, which update.sh switches to the new version.
 
+/// The only place that names the version. macos/build.sh reads it from this line.
+priv const VELL_VERSION: str = "0.1.0-beta.1"
+
 @derive(std.Json)
 priv struct UpdateStatus {
     /// none, idle, checking, current, available, installing, done or failed.
@@ -46,7 +49,7 @@ priv fn update_checked(output: str, status: str) -> UpdateStatus {
         let why = if last.is_empty() { "git stopped with status $status." } else { move last }
         return UpdateStatus { state: "failed", text: "Could not check. $why" }
     }
-    if count == 0 { return UpdateStatus { state: "current", text: "Vell is up to date." } }
+    if count == 0 { return UpdateStatus { state: "current", text: "Vell $VELL_VERSION is up to date." } }
     let amount = if count == 1 { "1 new change" } else { "$count new changes" }
     UpdateStatus { state: "available", text: "$amount. Latest: $first" }
 }
@@ -88,7 +91,7 @@ priv fn show_update(app: App) needs { Desktop, std.sys.Env, std.sys.Fs } {
             emit_update("none", "")
             return
         }
-        emit_update("idle", "Installed from ${source.repo}.")
+        emit_update("idle", "Vell $VELL_VERSION, installed from ${source.repo}.")
     }
 }
 

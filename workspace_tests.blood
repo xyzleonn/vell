@@ -1672,6 +1672,7 @@ test "the updater reads the build stamp and says what a check found" {
     assert app_folder("/Users/me/Applications/Vell.app/Contents/Resources") == "/Users/me/Applications"
     assert app_folder("/vell").is_empty()
     assert update_checked("", "0").state == "current"
+    assert update_checked("", "0").text == "Vell $VELL_VERSION is up to date."
     assert update_checked("fix: one thing\n", "0").text == "1 new change. Latest: fix: one thing"
     assert update_checked("b\na\n", "0").text == "2 new changes. Latest: b"
     assert update_checked("fatal: no network", "128").text.contains("no network")

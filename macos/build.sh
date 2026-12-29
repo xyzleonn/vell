@@ -27,6 +27,10 @@ mkdir -p "$res" "$app/Contents/MacOS" "$stage/AppIcon.iconset"
 cp build/blood-workspace "$app/Contents/MacOS/$name"
 cp -R view view2 tools .agents .claude "$res/"
 cp macos/Info.plist "$app/Contents/"
+# macOS wants plain numbers here; Settings shows the full version.
+release=$(sed -n 's/^priv const VELL_VERSION: str = "\([0-9.]*\).*"$/\1/p' updater.blood)
+if [ -z "$release" ]; then echo "No version found in updater.blood." >&2; exit 1; fi
+plutil -insert CFBundleShortVersionString -string "$release" "$app/Contents/Info.plist"
 # The commit and checkout the app was built from, so that it can update itself.
 if commit=$(git rev-parse HEAD 2>/dev/null); then printf '%s\n%s\n' "$commit" "$PWD" > "$res/source.txt"; fi
 icon=blood-workspace.svg

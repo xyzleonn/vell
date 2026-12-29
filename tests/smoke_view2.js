@@ -714,7 +714,7 @@ async function smoke() {
   // Settings
   $("open-settings").click();
   check($("settings").open, "Settings did not open");
-  await wait(() => !$("update-row").hidden && $("update-text").textContent.startsWith("Installed from /"), "Updates are missing from General");
+  await wait(() => !$("update-row").hidden && /^Vell \d+\.\d+\.\d+\S*, installed from \//.test($("update-text").textContent), "Updates are missing from General");
   showTab("providers");
   check($("builtins").querySelectorAll(".binding").length === 3, "Built-in agents missing from Providers");
   showTab("github");
