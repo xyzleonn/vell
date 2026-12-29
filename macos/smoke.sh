@@ -21,6 +21,8 @@ cat >> "$tmp/view/$script" <<'JS'
 let output = "";
 let controls = false;
 const failed = [];
+window.addEventListener("unhandledrejection", e => failed.push(String(e.reason) + " " + e.reason?.stack));
+let checksDone = false;
 const receiveOriginal = window.receive;
 window.receive = m => {
   if (m.kind === "terminalReady")
@@ -136,12 +138,38 @@ if (document.querySelector("#ptabs")) setTimeout(async () => {
   check("reduced motion", getComputedStyle($("tasks"), "::details-content").transitionDuration === "0s");
   root.toggleAttribute("data-still", still);
 
+  const previous = chat().git_points;
+  chat().git_points = [{ oid: "abcdef012345", label: "Fixture checkpoint" }];
+  showPanel("points");
+  const copy = $("points").querySelector("button");
+  copy.focus();
+  drawPoints();
+  check("unchanged checkpoints keep keyboard focus", document.activeElement === copy);
+  chat().git_points = previous;
+  drawPoints();
+  check("removed checkpoints disappear", !$("points").querySelector("button"));
+  showPanel(null);
+
+  // Cache writes affect the price but do not add physical tokens to the log.
+  const row = { project: "fixture", agent: "claude", model: "fixture", input: 1000, cached: 0, output: 0, extra: 250 };
+  drawUsage({ days: 7, accounts: [], figures: [], agents: [], bars: [{label:"Today", parts:[], rows:[row]}],
+    prices: [{agent:row.agent, model:row.model, input:"2", cached:"0", output:"0"}] });
+  const result = $("costs").querySelectorAll(".u-result dd");
+  check("cache write price", result[0]?.textContent === "$0.0025");
+  check("actual token count", result[1]?.textContent === "1,000");
+  const input = $("costs").querySelector("input");
+  input.value = "2000";
+  input.dispatchEvent(new Event("input"));
+  check("custom counts omit logged surcharge", $("costs").querySelector(".u-result dd")?.textContent === "$0.004");
+  checksDone = true;
+
   // The fixture has no repository, so this commit fails.
   $("commit-text").value = "Keep this message";
   $("commit").requestSubmit();
 }, 2700);
 setTimeout(() => {
   if (document.querySelector("#ptabs") && $("commit-text").value !== "Keep this message") failed.push("failed commit keeps its message");
+  if (document.querySelector("#ptabs") && !checksDone) failed.push("View2 checks did not finish");
   const ok = controls && !failed.length && output.includes("MAC42") && document.body.innerText.includes("fixture");
   send("testResult", {data:ok ? "PROJECT_OK" : JSON.stringify({controls,failed,terminal:output.includes("MAC42"),project:document.body.innerText.includes("fixture")})});
   send("quit");

@@ -213,9 +213,8 @@ function webAddress(text) {
   return "https://duckduckgo.com/?q=" + encodeURIComponent(text);
 }
 function syncFrame() {
-  const covered = document.querySelector("dialog[open], .menu:popover-open");
   let rect = "";
-  if (!$("rpanel").hidden && !$("browser").hidden && !covered) {
+  if (!$("rpanel").hidden && !$("browser").hidden && !document.querySelector("dialog[open], .menu:popover-open")) {
     const box = $("frame").getBoundingClientRect();
     rect = [box.left, box.top, box.width, box.height].map(Math.round).join(",");
   }
@@ -785,7 +784,9 @@ let inbox = [], inboxKey = "";
 $("open-inbox").onclick = () => showPanel("inbox");
 function drawInbox() {
   const count = inbox.reduce((sum, entry) => sum + entry.count, 0);
-  $("open-inbox").replaceChildren(svg("inbox"), count ? "Approvals · " + count : "Approvals");
+  const label = count ? "Approvals · " + count : "Approvals";
+  if ($("open-inbox").textContent !== label || !$("open-inbox").querySelector("svg"))
+    $("open-inbox").replaceChildren(svg("inbox"), label);
   if ($("inbox").hidden) return;
   const key = JSON.stringify([inbox, model.projects.map(p => [nameOf(p), projectName(p)])]);
   if (inboxKey === key) return;
@@ -809,9 +810,13 @@ function drawInbox() {
   $("inbox").replaceChildren(...(rows.length ? rows : [el("p", { className: "none", textContent: "No approvals waiting." })]));
 }
 
+let pointsKey = "";
 function drawPoints() {
   const item = chat();
   if (!item) return;
+  const key = JSON.stringify([idOf(item), item.git_points]);
+  if (key === pointsKey) return;
+  pointsKey = key;
   const points = [...item.git_points].reverse();
   $("points").replaceChildren(el("h2", { textContent: "Git checkpoints" }),
     el("p", { textContent: "Tracked files before each turn. Copy a commit ID to inspect it with git show." }),

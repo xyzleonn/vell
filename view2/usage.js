@@ -242,7 +242,7 @@ const { openUsage, drawUsage, drawLiveCosts } = (() => {
     function populate() {
       selectedModel = select.value;
       const model = models.find(m => key(m) === selectedModel);
-      const values = model ? model.values.map((n,i) => i ? n : n + model.extra) : [0,0,0];
+      const values = model?.values || [0,0,0];
       const saved = rateOf(selectedModel);
       const field = (label,value,step,oninput) => el("input", { type:"number", min:"0", step, value:String(value),
         ariaLabel:label, placeholder:"—", oninput });
@@ -252,8 +252,11 @@ const { openUsage, drawUsage, drawLiveCosts } = (() => {
         () => { savePrices(selectedModel,prices.map(p => p.value)); calculate(); drawCosts(); }));
       const parts = names.map(() => el("span", { className:"u-part" }));
       function calculate() {
-        const amounts = price(tokens.map(t => Number.isSafeInteger(t.valueAsNumber) && t.validity.valid ? t.valueAsNumber : NaN),
-          prices.map(p => p.validity.valid ? p.value : ""));
+        const quantities = tokens.map(t => Number.isSafeInteger(t.valueAsNumber) && t.validity.valid ? t.valueAsNumber : NaN);
+        // Cache-write surcharges are price adjustments, not additional tokens.
+        const billable = quantities.slice();
+        if (model && quantities[0] === values[0]) billable[0] += model.extra;
+        const amounts = price(billable, prices.map(p => p.validity.valid ? p.value : ""));
         amounts.forEach((v,i) => { parts[i].textContent = Number.isFinite(v) ? money(v) : "—"; });
         const total = sum(amounts);
         const changed = tokens.some((t,i) => t.valueAsNumber !== values[i]);
@@ -262,14 +265,14 @@ const { openUsage, drawUsage, drawLiveCosts } = (() => {
           return;
         }
         result.replaceChildren(stats([[changed || !model ? "Scenario" : period + "-day estimate", money(total)],
-          ["Total tokens",number(sum(tokens.map(t => t.valueAsNumber)))]]), breakdown(amounts,money));
+          ["Total tokens",number(sum(quantities))]]), breakdown(amounts,money));
       }
       const reset = el("button", { type:"button",className:"outline",textContent:model ? "Restore log counts" : "Clear counts",
         onclick:() => { typed.delete(selectedModel); tokens.forEach((t,i) => { t.value = String(values[i]); }); calculate(); } });
       form.replaceChildren(...["Category","Tokens","USD / 1M","Estimate"].map(textContent => el("small",{textContent})),
         ...names.flatMap((name,i) => [el("span",{},dot(colors[i]),name),tokens[i],prices[i],parts[i]]));
       $("costs").replaceChildren(chart,title("Change a price or try a scenario"),picker,
-        note("Prices are per million tokens. New input includes the surcharge for cache writes. Long-context and fast-mode rates, and subscription fees, are not counted."),
+        note("Prices are per million tokens. Logged input costs include cache-write surcharges. Changing the new input count removes that surcharge. Long-context and fast-mode rates, and subscription fees, are not counted."),
         form,reset,result);
       calculate();
     }
