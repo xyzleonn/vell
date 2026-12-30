@@ -40,7 +40,7 @@
     reconnectTimer = setTimeout(async () => {
       reconnectTimer = 0;
       try {
-        const probe = await fetch("/bridge.js", { redirect: "manual", cache: "no-store" });
+        const probe = await fetch("/transport.js", { redirect: "manual", cache: "no-store" });
         if (probe.type === "opaqueredirect" || probe.status === 401 || probe.status === 303) {
           location.replace("/login");
           return;

@@ -872,5 +872,6 @@
 
   /* Boot */
   applyPrefs();
+  if (window.vellBridge) window.onBridgeStatus(window.vellBridge.getStatus());
   send("ready");
 })();

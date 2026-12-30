@@ -1,10 +1,10 @@
-// Tests for remote/bridge.js (Vell Remote PWA transport). Run: node tests/test_remote_pwa.js
+// Tests for remote/transport.js (Vell Remote PWA transport). Run: node tests/test_remote_pwa.js
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const source = fs.readFileSync(path.join(__dirname, "../remote/bridge.js"), "utf8");
+const source = fs.readFileSync(path.join(__dirname, "../remote/transport.js"), "utf8");
 
 function load({ signedOut = false, local = false } = {}) {
   const sockets = [], timers = [], got = [], statuses = [], copied = [], moved = [], docListeners = {}, winListeners = {};
@@ -119,7 +119,7 @@ const tests = {
     await fn();
     passed++;
   }
-  console.log(`remote/bridge.js: ${passed}/${Object.keys(tests).length} passed`);
+  console.log(`remote/transport.js: ${passed}/${Object.keys(tests).length} passed`);
 })().catch(err => {
   console.error(err);
   process.exit(1);

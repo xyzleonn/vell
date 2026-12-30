@@ -268,5 +268,16 @@ class Web(unittest.TestCase):
         self.assertNotEqual(self.password(), "1234")
         self.assertEqual(self.login("1234")[0], 401)
 
+    def test_remote_pwa_assets_are_not_blocked_by_bridge_prefix(self):
+        remote_dir = os.path.join(REPO, "remote")
+        self.stop()
+        self.proc = subprocess.Popen([HARNESS, remote_dir, self.state, str(self.port)], stdout=subprocess.PIPE, text=True)
+        self.assertEqual(self.proc.stdout.readline(), "ready\n")
+        cookie = {"Cookie": self.cookie()}
+        for path in ("/", "/remote.css", "/transport.js", "/md.js", "/app.js", "/manifest.webmanifest", "/icon-180.png", "/icon-512.png"):
+            status, _, body = self.request("GET", path, cookie)
+            self.assertEqual(status, 200, path)
+            self.assertGreater(len(body), 0, path)
+
 if __name__ == "__main__":
     unittest.main()
