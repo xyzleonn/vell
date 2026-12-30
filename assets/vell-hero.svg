@@ -8,26 +8,26 @@
     @media (prefers-reduced-motion: reduce) { .wink,.trace { animation:none } }
   </style>
   <defs>
-    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><circle cx="14" cy="14" r="1.2" fill="#37383c"/></pattern>
-    <linearGradient id="fade"><stop stop-color="#86868d"/><stop offset="1" stop-color="#292a30"/></linearGradient>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><circle cx="14" cy="14" r="1.2" fill="#363636"/></pattern>
+    <linearGradient id="fade"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#363636"/></linearGradient>
     <path id="wire" d="M-20 40H96Q116 40 136 60L220 144Q240 164 260 164H401"/>
     <g id="traces" fill="none" stroke="url(#fade)" stroke-width="1.5">
       <use href="#wire" y="-56"/><use href="#wire" y="-28"/><use href="#wire"/><use href="#wire" y="28"/><use href="#wire" y="56"/>
-      <use href="#wire" y="-28" class="trace" stroke="#f2f1ec" stroke-width="2.5"/>
-      <circle cx="401" cy="136" r="4" fill="#b3b4bb" stroke="none"/>
+      <use href="#wire" y="-28" class="trace" stroke="#ffffff" stroke-width="2.5"/>
+      <circle cx="401" cy="136" r="4" fill="#aaaaaa" stroke="none"/>
     </g>
     <path id="eye" fill-rule="evenodd" d="M5 23Q46 25 46 53A20 20 0 0 1 6 53ZM17 52a9 9 0 1 0 18 0a9 9 0 1 0 -18 0Z"/>
-    <clipPath id="frame"><rect width="1280" height="336" rx="26"/></clipPath>
+    <clipPath id="frame"><rect width="1280" height="336" rx="16"/></clipPath>
   </defs>
   <g clip-path="url(#frame)">
-    <rect width="1280" height="336" fill="#17181b"/>
+    <rect width="1280" height="336" fill="#000000"/>
     <rect width="1280" height="336" fill="url(#grid)"/>
     <use href="#traces"/><use href="#traces" transform="translate(1280 336) rotate(180)"/>
-    <g fill="#f2f1ec" transform="translate(466 74) scale(1.38)">
+    <g fill="#ffffff" transform="translate(466 74) scale(1.38)">
       <use href="#eye"/><g class="wink"><use href="#eye" transform="translate(100 0) scale(-1 1)"/></g>
       <path d="M42 71H58L50 82Z"/>
     </g>
-    <text x="620" y="185" fill="#f2f1ec" font-family="Helvetica Neue,Arial,sans-serif" font-size="118" font-weight="700" letter-spacing="-8">Vell</text>
-    <text x="640" y="246" text-anchor="middle" fill="#bfc0c6" font-family="Helvetica Neue,Arial,sans-serif" font-size="22">A desktop workspace for coding with agents</text>
+    <text x="620" y="185" fill="#ffffff" font-family="Inter,Arial,sans-serif" font-size="118" font-weight="700" letter-spacing="-8">Vell</text>
+    <text x="640" y="246" text-anchor="middle" fill="#ffffff" font-family="Inter,Arial,sans-serif" font-size="22">Linux  ·  macOS  ·  Source-only beta</text>
   </g>
 </svg>

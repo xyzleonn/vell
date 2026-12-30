@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="216" viewBox="0 0 1080 216" role="img" aria-labelledby="title">
+<title id="title">Request a layout, inspect the code and try the interactive preview</title>
+<style>
+  text { font: 600 24px Inter, Arial, sans-serif; fill: white }
+  .pulse { stroke: white; stroke-dasharray: 14 116; animation: flow 4s ease-in-out infinite }
+  .second { animation-delay: 1.4s }
+  @keyframes flow { 0%,12% { stroke-dashoffset: 15 } 49%,100% { stroke-dashoffset: -101 } }
+  .switch { animation: toggle 4s ease-in-out infinite }
+  @keyframes toggle { 0%,65%,100% { transform: translateX(0) } 75%,90% { transform: translateX(30px) } }
+  @media (prefers-reduced-motion: reduce) { .pulse,.switch { animation: none } }
+</style>
+<defs><pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1.2" fill="#303030"/></pattern></defs>
+<rect width="1080" height="216" rx="16"/>
+<rect width="1080" height="216" rx="16" fill="url(#dots)"/>
+<g fill="none" stroke="#666" stroke-width="2.5">
+  <path d="M332 108H414"/><path class="pulse" pathLength="100" d="M332 108H414"/>
+  <path d="M666 108H748"/><path class="pulse second" pathLength="100" d="M666 108H748"/>
+</g>
+<g transform="translate(58 72)">
+  <rect width="274" height="72" rx="14" fill="#101010" stroke="#525252"/>
+  <path d="M21 25L47 25L47 42L31 42L22 49L22 42L21 42L21 25ZM27 31L41 31M27 36L36 36" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="66" y="44">Ask for a UI</text>
+</g>
+<g transform="translate(414 72)">
+  <rect width="252" height="72" rx="14" fill="#101010" stroke="#525252"/>
+  <path d="M29 27L20 36L29 45M39 27L48 36L39 45M37 23L31 49" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="66" y="44">View code</text>
+</g>
+<g transform="translate(748 72)">
+  <rect width="274" height="72" rx="14" fill="#101010" stroke="#525252"/>
+  <path d="M19 24L49 24L49 47L19 47L19 24ZM19 31L49 31M30 31L30 47" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="66" y="44">Preview</text>
+</g>
+<rect x="944" y="95" width="56" height="26" rx="13" fill="#555"/>
+<circle cx="957" cy="108" r="10" fill="white" class="switch"/>
+</svg>

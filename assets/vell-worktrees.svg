@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="216" viewBox="0 0 1080 216" role="img" aria-labelledby="title">
+<title id="title">Branch one conversation into two chats with separate Git worktrees</title>
+<style>
+  text { font: 600 24px Inter, Arial, sans-serif; fill: white }
+  .pulse { stroke: white; stroke-dasharray: 14 116; animation: flow 4s ease-in-out infinite }
+  .second { animation-delay: 1.4s }
+  @keyframes flow { 0%,12% { stroke-dashoffset: 15 } 49%,100% { stroke-dashoffset: -101 } }
+  @media (prefers-reduced-motion: reduce) { .pulse { animation: none } }
+</style>
+<defs><pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1.2" fill="#303030"/></pattern></defs>
+<rect width="1080" height="216" rx="16"/>
+<rect width="1080" height="216" rx="16" fill="url(#dots)"/>
+<g fill="none" stroke="#666" stroke-width="2.5">
+  <path d="M314 108H374Q400 108 400 82Q400 58 426 58H482"/><path class="pulse" pathLength="100" d="M314 108H374Q400 108 400 82Q400 58 426 58H482"/>
+  <path d="M314 108H374Q400 108 400 134Q400 158 426 158H482"/><path class="pulse" pathLength="100" d="M314 108H374Q400 108 400 134Q400 158 426 158H482"/>
+  <path d="M666 58H752"/><path class="pulse second" pathLength="100" d="M666 58H752"/>
+  <path d="M666 158H752"/><path class="pulse second" pathLength="100" d="M666 158H752"/>
+</g>
+<g transform="translate(58 72)">
+  <rect width="256" height="72" rx="14" fill="#101010" stroke="#525252"/>
+  <path d="M21 25L47 25L47 42L31 42L22 49L22 42L21 42L21 25ZM27 31L41 31M27 36L36 36" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="66" y="44">Branch chat</text>
+</g>
+<g transform="translate(482 22)">
+  <rect width="184" height="72" rx="14" fill="#101010" stroke="#525252"/>
+  <path d="M21 25L47 25L47 42L31 42L22 49L22 42L21 42L21 25ZM27 31L41 31M27 36L36 36" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="66" y="44">Chat A</text>
+</g>
+<g transform="translate(482 122)">
+  <rect width="184" height="72" rx="14" fill="#101010" stroke="#525252"/>
+  <path d="M21 25L47 25L47 42L31 42L22 49L22 42L21 42L21 25ZM27 31L41 31M27 36L36 36" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="66" y="44">Chat B</text>
+</g>
+<g transform="translate(752 22)">
+  <rect width="270" height="72" rx="14" fill="#101010" stroke="#525252"/>
+  <path d="M20 26L30 26L35 31L48 31L48 47L20 47L20 26ZM20 35L48 35" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="66" y="44">Worktree A</text>
+</g>
+<g transform="translate(752 122)">
+  <rect width="270" height="72" rx="14" fill="#101010" stroke="#525252"/>
+  <path d="M20 26L30 26L35 31L48 31L48 47L20 47L20 26ZM20 35L48 35" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="66" y="44">Worktree B</text>
+</g>
+
+</svg>
