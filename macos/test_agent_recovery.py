@@ -1,5 +1,6 @@
 """Drive the built app through broken replies, Stop and delegation: test_agent_recovery.py Vell.app
 
+On Linux pass the repository root after running ./build.sh.
 Each scenario gets its own app, state folder and loopback provider, so they run side by side.
 """
 from concurrent.futures import ThreadPoolExecutor
@@ -173,15 +174,22 @@ def run(app, scenario):
         project.mkdir()
         (project / 'keep.txt').write_text('PRECIOUS\n')
         view = root / 'view2'
-        shutil.copytree(app / 'Contents/Resources/view2', view)
+        linux = sys.platform.startswith("linux")
+        binary = app / ("build/blood-workspace" if linux else "Contents/MacOS/Vell")
+        shutil.copytree(app / ("view2" if linux else "Contents/Resources/view2"), view)
         with (view / 'tools.js').open('a') as js:
             js.write(DRIVER.replace('PORT', str(server.server_port)).replace('SCENARIO', json.dumps(scenario)))
         (root / 'bin').mkdir()
         (root / 'bin/codex').symlink_to(Path(__file__).resolve().parents[1] / 'tests/provider.py')
         env = dict(HOME=tmp, PATH=f'{tmp}/bin:/usr/bin:/bin', SHELL='/bin/sh', TMPDIR=os.getenv('TMPDIR', '/tmp'),
                    BLOOD_WORKSPACE_STATE=str(root / 'state'), BLOOD_WORKSPACE_SMOKE='1')
+        if linux:
+            for key in ("DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS",
+                        "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS", "LIBGL_ALWAYS_SOFTWARE"):
+                if key in os.environ:
+                    env[key] = os.environ[key]
         try:
-            result = subprocess.run([app / 'Contents/MacOS/Vell', view, project], env=env, timeout=60,
+            result = subprocess.run([binary, view, project], env=env, timeout=60,
                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, check=True)
         finally:
             server.shutdown()

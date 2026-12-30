@@ -124,7 +124,7 @@ async function smoke() {
     $("effort").dispatchEvent(new Event("input"));
     $("effort").dispatchEvent(new Event("change"));
   };
-  await slide(2);
+  await choose("reasoning", "High");
   await wait(() => chat().effort === "high" && $("effort-name").value === "High", "The slider does not show the effort");
   await choose("agent", "Claude Code");
   await wait(() => chat().provider === "claude" && $("picker-toggle").textContent.startsWith("Claude Code"), "The agent did not change");
@@ -323,7 +323,9 @@ async function smoke() {
   $("log").dispatchEvent(new WheelEvent("wheel", { deltaY: -900 }));
   $("log").scrollTop = 0;
   await wait(() => !$("latest").hidden, "Scrolling up was ignored");
+  const answer = groups.at(-1);
   stream(a, "agent", " more", "");
+  await wait(() => answer.node.textContent.includes("Line 39 more"), "The current answer did not stream in place");
   await new Promise(done => setTimeout(done, 100));
   check($("log").scrollTop === 0, "The stream pulled the reader down");
   $("latest").click();
@@ -736,6 +738,7 @@ async function smoke() {
   // Terminal
   press(document.body, "`", { ctrlKey: true, code: "Backquote" });
   await wait(() => shells.has(a) && !$("term").hidden, "The terminal did not open");
+  await wait(() => shells.get(a).term.cols > 0 && shells.get(a).node.clientWidth > 0, "Terminal did not get a visible size");
   send("terminalInput", { key: a, tab: "1", data: "echo VIEW2_$((40+2))\r" });
   await wait(() => { const lines = shells.get(a).term.buffer.active; for (let i = 0; i < lines.length; i++) if (lines.getLine(i).translateToString().startsWith("VIEW2_42")) return true; return false; }, "The shell did not answer");
 

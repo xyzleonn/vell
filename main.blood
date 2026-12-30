@@ -41,6 +41,7 @@ pub fn main() -> u8 {
             return 2
         }
         let app = open_app(directory)
+        if !backend { Desktop.browser_access(if app.saved.prefs.agent_browser { 1 } else { 0 }) }
         let _changed = settle_automations(mut app)
         if backend {
             let root = std.sys.Env.var("VELL_SSH_ROOT").unwrap_or("")
@@ -243,6 +244,7 @@ priv fn dispatch(mut app: App, request: std.json.Cursor) needs {
         "closeProject" => close_project(mut app, key)
         "uiPrefs" => {
             update_prefs(mut app, request)
+            Desktop.browser_access(if app.saved.prefs.agent_browser { 1 } else { 0 })
             persist(app)
             render_prefs(app)
         }

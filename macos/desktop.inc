@@ -257,15 +257,6 @@ void bw_display(const char *json, size_t length) {
     if (ssh_backend) { ssh_display(json, length); return; }
     @autoreleasepool {
         web_broadcast(json,length);
-        if (g_strstr_len(json,MIN(length,64),"\"kind\":\"state\"") ||
-            g_strstr_len(json,MIN(length,64),"\"kind\":\"prefs\"")) {
-            NSDictionary *outer = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:json length:length] options:0 error:nil];
-            NSData *state = [outer[@"data"] dataUsingEncoding:NSUTF8StringEncoding];
-            NSDictionary *inner = state ? [NSJSONSerialization JSONObjectWithData:state options:0 error:nil] : nil;
-            NSDictionary *prefs = [outer[@"kind"] isEqual:@"prefs"] ? inner : inner[@"prefs"];
-            browserAllowed = [prefs[@"agent_browser"] boolValue];
-            if (!browserAllowed && agent) discard_agent();
-        }
         [shell evaluateJavaScript:[NSString stringWithFormat:@"window.receive?.(%@)",stringOf(json,length)]
                 completionHandler:nil];
     }

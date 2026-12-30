@@ -61,4 +61,10 @@ jobs:
         env:
           WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
           LIBGL_ALWAYS_SOFTWARE: "1"
-        run: xvfb-run -a -s "-screen 0 1280x800x24" sh -c "tests/smoke.sh && tests/smoke_view2.sh"
+        run: |
+          xvfb-run -a -s "-screen 0 1280x800x24" sh -ec '
+            tests/smoke.sh
+            tests/smoke_view2.sh
+            python3 -I macos/test_agent_recovery.py .
+            python3 -I macos/test_features.py .
+          '

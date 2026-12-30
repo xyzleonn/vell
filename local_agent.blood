@@ -761,28 +761,31 @@ priv fn on_delegate_event(mut app: App, did: str, op: str, data: str) needs { De
     let .Some(meta) = app.delegate_meta.remove(did) else { return }
     clean_stage(meta.req_dir)
     let .Some(index) = project_index(app, meta.chat_key) else { return }
-    if !app.saved.projects[index].running || app.connections[index].cancelled { return }
-    let .Some(binding) = find_binding(app.saved, app.saved.projects[index].provider) else { return }
-    // After New session or a provider switch the answer belongs to no turn any more.
-    if app.connections[index].local_delegate != did { return }
+    // A late exit must never finish a replacement turn.
+    if !app.saved.projects[index].running || app.connections[index].local_delegate != did { return }
     app.connections[index].local_delegate = ""
     let was_busy = app.saved.projects[index].running
     let waiting = app.connections[index].approvals.len()
 
-    let target = if find_binding(app.saved, meta.provider) is .Some(found) { found.protocol.clone() } else { "" }
-    let result = delegate_result(meta, target, raw, data)
-    if app.connections[index].local_active_call_idx < app.connections[index].local_pending_calls.len() {
-        let tc = app.connections[index].local_pending_calls[app.connections[index].local_active_call_idx].clone()
-        if tc.id != meta.tool_call_id { return }
-        record_local_tool_result(mut app.saved.projects[index], mut app.connections[index], tc, result)
-        app.connections[index].local_active_call_idx += 1
-        if app.connections[index].local_consecutive_errors >= 4 {
-            append_message(mut app.saved.projects[index], "status", "Stopped local loop after 4 consecutive tool errors.")
-            app.connections[index].failure = true
-            finish_turn(mut app.saved.projects[index], mut app.connections[index])
-            return
+    // While a delegate runs there is no parent API process left to signal completion.
+    if app.connections[index].cancelled {
+        finish_turn(mut app.saved.projects[index], mut app.connections[index])
+    } else if find_binding(app.saved, app.saved.projects[index].provider) is .Some(binding) {
+        let target = if find_binding(app.saved, meta.provider) is .Some(found) { found.protocol.clone() } else { "" }
+        let result = delegate_result(meta, target, raw, data)
+        if app.connections[index].local_active_call_idx < app.connections[index].local_pending_calls.len() {
+            let tc = app.connections[index].local_pending_calls[app.connections[index].local_active_call_idx].clone()
+            if tc.id != meta.tool_call_id { return }
+            record_local_tool_result(mut app.saved.projects[index], mut app.connections[index], tc, result)
+            app.connections[index].local_active_call_idx += 1
+            if !stopped_after_errors(mut app.saved.projects[index], mut app.connections[index]) {
+                process_next_local_tool(mut app, index, binding)
+            }
         }
-        process_next_local_tool(mut app, index, binding)
+    } else {
+        app.connections[index].failure = true
+        append_message(mut app.saved.projects[index], "status", "The API binding was removed during delegation.")
+        finish_turn(mut app.saved.projects[index], mut app.connections[index])
     }
     if !app.saved.projects[index].running { drain_turns(mut app) }
     update_status(mut app, index, was_busy)

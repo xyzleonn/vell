@@ -138,9 +138,10 @@ kbd { font: .8125rem var(--font); color: var(--faint); }
 #chats { flex: 1; min-height: 6rem; overflow: auto; margin: var(--s4) calc(-1 * var(--s4)) 0; padding: 0 var(--s4); }
 .project { display: flex; align-items: center; height: 2rem; margin-top: var(--s4); }
 .project .project-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s5); padding: 0 var(--s5); font-size: .9375rem; font-weight: 500; text-align: left; }
-.project-toggle span { flex: 1; min-width: 0; }
-.project-toggle span, .chat .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-toggle small, .project-toggle svg.line { color: var(--muted); }
+.project-toggle > span { flex: 1; min-width: 0; }
+.project-toggle > span, .chat .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-toggle small { display: flex; align-items: center; gap: var(--s3); }
+.project-toggle small, .project-toggle > svg.line { color: var(--muted); }
 .project .only { opacity: 0; }
 #chats .project:not(:hover, :focus-within) .only:not([aria-pressed="true"]) { width: 0; overflow: hidden; }
 .chat.nested .pick {
@@ -334,7 +335,14 @@ details[open] > summary::before { transform: rotate(45deg); }
 .choice[aria-checked="true"] i { color: var(--text); }
 #model-choices { display: grid; gap: var(--s1); max-height: 14rem; overflow: auto; }
 #model-choices .choice { flex: none; }
-#model-choices .choice[aria-checked="true"]::after { content: "✓"; flex: none; color: var(--muted); }
+:is(#model-choices, #reasoning-choices) .choice[aria-checked="true"]::after { content: "✓"; flex: none; color: var(--muted); }
+#reasoning-group { grid-column: 1 / -1; padding-top: var(--s4); border-top: 1px solid var(--line); }
+#reasoning-choices { display: flex; flex-wrap: wrap; gap: var(--s2); }
+@container (min-width: 39rem) {
+  #picker:has(#reasoning-group:not([hidden])) { width: 42rem; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) minmax(0, 1.65fr); }
+  #reasoning-group { grid-column: auto; padding: 0 0 0 var(--s5); border-top: 0; border-left: 1px solid var(--line); }
+  #reasoning-choices { display: grid; grid-template-columns: minmax(0, 1fr); }
+}
 #picker label:not(.check) { display: grid; grid-template-columns: 6rem minmax(0, 1fr); align-items: center; gap: var(--s4); color: var(--muted); font-size: .9375rem; }
 #picker input { color: var(--text); }
 /* Effort: a spring-loaded thumb, stops that light up behind it, and a slow shine at the very top. */

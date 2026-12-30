@@ -415,7 +415,7 @@ function paintTerminals() {
   termKey = key;
   for (const item of shells.values()) {
     Object.assign(item.term.options, { theme, fontSize, scrollback, cursorBlink });
-    if (!item.node.hidden && termOpen()) requestAnimationFrame(() => item.fit.fit());
+    if (!item.node.hidden && termOpen()) item.scheduleFit();
   }
 }
 function shell(key) {
@@ -432,13 +432,22 @@ function shell(key) {
   term.attachCustomKeyEventHandler(event => !(event.ctrlKey && backquote(event)));
   term.onData(data => send("terminalInput", { key, tab: "1", data }));
   term.onResize(({ rows, cols }) => send("terminalResize", { key, tab: "1", rows, cols }));
-  let fitRaf = 0;
-  const ro = new ResizeObserver(() => {
-    if (!node.offsetHeight || !node.offsetWidth || fitRaf) return;
-    fitRaf = requestAnimationFrame(() => { fitRaf = 0; if (node.offsetHeight && node.offsetWidth) fit.fit(); });
-  });
+  let fitRaf = 0, lastSize = "";
+  function scheduleFit() {
+    if (fitRaf) return;
+    fitRaf = requestAnimationFrame(() => {
+      fitRaf = 0;
+      if (!node.isConnected || node.hidden || !termOpen()) return;
+      const width = node.clientWidth, height = node.clientHeight;
+      const size = [width, height, term.options.fontSize].join("/");
+      if (!width || !height || size === lastSize) return;
+      fit.fit();
+      lastSize = size;
+    });
+  }
+  const ro = new ResizeObserver(scheduleFit);
   ro.observe(node);
-  const item = { term, fit, node, ro };
+  const item = { term, fit, node, ro, scheduleFit };
   shells.set(key, item);
   return item;
 }
@@ -453,10 +462,12 @@ function openShell() {
 }
 function showShell() {
   const item = shells.get(model.selected);
+  if (!item || !termOpen()) return;
+  item.node.hidden = false;
+  item.scheduleFit();
+  if (!termAsk) return;
   requestAnimationFrame(() => {
     if (!item || !termOpen() || shells.get(model.selected) !== item) return;
-    item.node.hidden = false;
-    item.fit.fit();
     const ask = termAsk;
     termAsk = null;
     if (ask?.key === model.selected && document.activeElement === ask.from) item.term.focus();
@@ -954,7 +965,7 @@ function openSplit(item) {
   if (wasOpen) drawSplit();
 }
 function scheduleSplit() {
-  if (!splitFrame) splitFrame = requestAnimationFrame(() => { splitFrame = 0; if (!$("split-chat").hidden) drawSplitLog(); });
+  if (!splitFrame) splitFrame = requestAnimationFrame(() => { splitFrame = 0; if (!$("split-chat").hidden) drawSplitLog(true); });
 }
 function drawSplit() {
   const others = model.projects.filter(p => idOf(p) !== model.selected);
@@ -974,12 +985,13 @@ function drawSplit() {
   if (splitShown !== splitKey) $("split-input").value = splitDrafts.get(splitKey) || "";
   drawSplitLog();
 }
-function drawSplitLog() {
+function drawSplitLog(streaming = false) {
   const item = model.projects.find(p => idOf(p) === splitKey), log = $("split-log");
   const changed = splitShown !== splitKey;
   if (changed) { splitGroups = []; splitShown = splitKey; }
   if (!item) { log.textContent = "Open another chat to see both conversations."; return; }
   const follow = changed || log.scrollHeight - log.clientHeight - log.scrollTop < 80;
+  if (streaming && !changed && updateAnswer(item, splitGroups, log, follow, false)) return;
   const next = groupsOf(item);
   next.forEach((group, i) => drawGroup(group, splitGroups[i], false, item.root, idOf(item)));
   if (changed || !next.length || next.length !== splitGroups.length || next.some((g, i) => g.node !== splitGroups[i]?.node)) {

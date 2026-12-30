@@ -29,6 +29,12 @@ static void discard_agent(void) {
     agent = nil;
 }
 
+void bw_browser_access(int32_t enabled) {
+    if (ssh_backend || browserAllowed == (enabled != 0)) return;
+    browserAllowed = enabled != 0;
+    if (!browserAllowed) discard_agent();
+}
+
 void bw_frame(const char *rect, size_t length) {
     if (ssh_backend) return;
     g_autofree char *value = copy_text(rect,length);

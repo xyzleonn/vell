@@ -1,4 +1,4 @@
-"""Run against a staged View2 app with disposable HOME and loopback fixtures."""
+"""Pass a staged Vell.app or a built Linux checkout. Uses disposable HOME and loopback fixtures."""
 import base64
 import functools
 import http.server
@@ -19,11 +19,13 @@ from test_web import Web, BUILD
 from browser_mcp import ask
 
 shutil.rmtree(BUILD)
-app = Path(sys.argv[1]) / 'Contents'
+linux = sys.platform.startswith("linux")
+app = Path(sys.argv[1]) if linux else Path(sys.argv[1]) / 'Contents'
+binary = app / ('build/blood-workspace' if linux else 'MacOS/Vell')
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     view = root / 'view2'
-    shutil.copytree(app / 'Resources/view2', view)
+    shutil.copytree(app / ('view2' if linux else 'Resources/view2'), view)
     project = root / 'fixture'
     project.mkdir()
     (project / 'index.html').write_text("""<title>Local fixture</title><script>console.log('console fixture')</script>
@@ -53,7 +55,7 @@ with tempfile.TemporaryDirectory() as tmp:
 """)
     state = root / 'state'
     env = dict(os.environ, HOME=tmp, BLOOD_WORKSPACE_STATE=str(state), SHELL='/bin/sh')
-    with subprocess.Popen([app / 'MacOS/Vell', view, project], env=env) as proc:
+    with subprocess.Popen([binary, view, project], env=env) as proc:
         try:
             for _ in range(100):
                 if (state / 'remote-password').exists(): break
@@ -75,7 +77,10 @@ with tempfile.TemporaryDirectory() as tmp:
             else: raise AssertionError('missing workspace')
             web.doCleanups()
             print('Remote sign-in, assets and live state OK',flush=True)
-            path, = Path('/tmp').glob(f'vein-*/vein-browser-{proc.pid}.sock')
+            if linux:
+                path = Path(env.get('XDG_RUNTIME_DIR', root / '.cache')) / f'vein-browser-{proc.pid}.sock'
+            else:
+                path, = Path('/tmp').glob(f'vein-*/vein-browser-{proc.pid}.sock')
             assert path.stat().st_mode & 0o077 == 0
             def command(op, **args):
                 reply = ask(str(path),dict(op=op,**args))

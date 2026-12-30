@@ -57,7 +57,7 @@ static GtkWidget *window, *layout, *stack, *preview_box;
 static bool framed, frame_shown;
 static WebKitWebView *shell_view, *preview_view;
 static WebKitWebView *parked;
-static bool agent_tab, halted;
+static bool agent_tab, halted, browser_allowed;
 static unsigned browser_epoch;
 static char *shell_uri, *preview_address, *artifact_uri, *assets_directory;
 static guint preview_retry, tick_id, sigterm_id, sigint_id, close_timeout_id;
@@ -459,6 +459,7 @@ static void preview_progress(WebKitWebView *view, WebKitLoadEvent stage, gpointe
 }
 
 static void switch_browser(bool agent) {
+    if (agent && (halted || !browser_allowed)) return;
     if (agent == agent_tab) return;
     if (preview_retry) g_source_remove(preview_retry);
     preview_retry = preview_attempts = 0;
@@ -494,6 +495,19 @@ static void pick_element(void) {
     gtk_widget_grab_focus(GTK_WIDGET(preview_view));
 }
 
+static void discard_agent(void) {
+    browser_epoch++;
+    switch_browser(false);
+    if (parked) gtk_widget_destroy(GTK_WIDGET(parked));
+    parked = NULL;
+}
+
+void bw_browser_access(int32_t enabled) {
+    if (ssh_backend || browser_allowed == (enabled != 0)) return;
+    browser_allowed = enabled != 0;
+    if (!browser_allowed) discard_agent();
+}
+
 void bw_preview(const char *url, size_t length) {
     if (ssh_backend) return;
     g_autofree char *address = length ? copy_text(url, length) : NULL;
@@ -514,10 +528,7 @@ void bw_preview(const char *url, size_t length) {
     if (address && !strcmp(address, "resume")) { halted = false; return; }
     if (address && !strcmp(address, "halt")) {
         halted = true;
-        browser_epoch++;
-        switch_browser(false);
-        if (parked) gtk_widget_destroy(GTK_WIDGET(parked));
-        parked = NULL;
+        discard_agent();
         return;
     }
     if (preview_retry) g_source_remove(preview_retry);
@@ -689,7 +700,7 @@ static void asked(GObject *source, GAsyncResult *result, gpointer data) {
     }
     JsonObject *object = json_node_get_object(json_parser_get_root(parser));
     const char *op = json_str_member(object, "op", "");
-    if (halted || request->epoch != browser_epoch) { answer(request, false, "Agent browsing stopped."); return; }
+    if (!browser_allowed || halted || request->epoch != browser_epoch) { answer(request, false, "Agent browsing stopped."); return; }
     switch_browser(true);
     event("webWatch", "", op, strlen(op));
     if (!strcmp(op, "open")) {

@@ -5,6 +5,7 @@ priv extern service Desktop {
     fn init(path: [u8]) -> i32 = "bw_init"
     fn next(mut output: [u8]) -> i64 = "bw_next"
     fn display(value: [u8]) = "bw_display"
+    fn browser_access(enabled: i32) = "bw_browser_access"
     fn preview(url: [u8]) = "bw_preview"
     fn choose(purpose: [u8]) = "bw_choose"
     fn start(spec: [u8]) -> i32 = "bw_start"

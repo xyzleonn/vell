@@ -705,7 +705,6 @@ function makeEmptyConversation(item) {
 let transcriptChat = "";
 let transcriptRows = [];
 let emptyConversationKey = "";
-let streamFrame = 0;
 let transcriptSequence = 0;
 
 function nearLatest(list) {
@@ -797,8 +796,6 @@ function updateTranscriptRow(row, message, item, live) {
 }
 
 function renderConversation(item) {
-  if (streamFrame) cancelAnimationFrame(streamFrame);
-  streamFrame = 0;
   if (streamChunkFrame) cancelAnimationFrame(streamChunkFrame);
   streamChunkFrame = 0;
   const id = idOf(item);
@@ -892,15 +889,6 @@ if (byId("jump-latest")) {
   };
 }
 byId("conversation").addEventListener("scroll", updateJumpButton, { passive: true });
-
-function scheduleConversation(id) {
-  if (id !== root() || streamFrame) return;
-  streamFrame = requestAnimationFrame(() => {
-    streamFrame = 0;
-    const item = project();
-    if (item && idOf(item) === id) renderConversation(item);
-  });
-}
 
 /* Colored Diff Renderer (preserves exact textContent) */
 function renderDiff(text) {

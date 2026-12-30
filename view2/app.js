@@ -128,12 +128,13 @@ $("settled").onclick = () => filterSidebar(chatFilter === "settled" ? "all" : "s
 $("chat-filter").onclick = event => menu(event.currentTarget, Object.entries(chatFilters).map(([key, label]) => ({
   label, toggle: true, on: key === chatFilter, run: () => filterSidebar(key)
 })), { name: "Filter chats" });
+const activeChat = item => busy(item) || works.get(idOf(item))?.state === "waiting";
 function matchesFilter(item, owner) {
   if (chatFilter === "archived") return Boolean(item.chat_archived);
   if (item.chat_archived) return false;
   if (chatFilter === "pinned") return owner.project_pinned || item.chat_pinned;
   if (chatFilter === "active" || chatFilter === "settled") {
-    const active = busy(item) || works.get(idOf(item))?.state === "waiting";
+    const active = activeChat(item);
     return chatFilter === "active" ? active : !active;
   }
   if (chatFilter === "input") return works.get(idOf(item))?.state === "input";
@@ -202,6 +203,16 @@ function drawSide() {
         drawSide();
       } }, lookOf(owner), el("span", { textContent: projectName(owner) }),
       el("small", { textContent: String(count) }), svg(folded ? "forward" : "down"));
+    if (folded) {
+      const active = chats.filter(p => (owner.project_pinned || !p.chat_pinned) && activeChat(p));
+      const needsInput = active.some(p => works.get(idOf(p))?.state === "input");
+      if (active.length) {
+        const label = needsInput ? "Needs you" : active.length + " active";
+        const mark = el("span", { className: needsInput ? "mark input" : "mark", title: label },
+          svg(needsInput ? "inbox" : "clock"), el("span", { className: "sr", textContent: label }));
+        heading.querySelector("small").prepend(mark);
+      }
+    }
     heading.dataset.key = id;
     heading.dataset.kind = "fold";
     target.push(el("div", { className: "project", title: owner.root, oncontextmenu: event => projectMenu(event, owner) },
@@ -483,6 +494,22 @@ function undoResult(plan) {
   else if (!undone.has(plan.id)) confirmUndo(plan);
 }
 let frame = 0;
+// Only an append to the already rendered answer can bypass grouping and chapters.
+// A new message, chat switch or replacement snapshot needs the full reconciliation.
+function updateAnswer(item, rows, log, follow, main) {
+  const last = rows.at(-1);
+  if (last?.kind !== "agent" || last.message !== item.messages?.at(-1) || last.node.parentNode !== log) return false;
+  if (last.text !== last.message.text) {
+    last.text = last.message.text;
+    markdown(last.node, last.text, true, item.root, main ? "" : idOf(item));
+    if (follow) log.scrollTop = log.scrollHeight;
+  }
+  return true;
+}
+function drawStream() {
+  const item = chat();
+  if (!item || shown !== model.selected || !updateAnswer(item, groups, $("log"), stuck, true)) drawLog();
+}
 function stream(key, role, text, used) {
   const item = model.projects.find(p => idOf(p) === key);
   if (!item || !text) return;
@@ -491,7 +518,7 @@ function stream(key, role, text, used) {
   if (last?.role === role && last.agent === item.provider) last.text += text;
   else item.messages.push({ role, text, agent: item.provider, model: used || "" });
   if (key === splitKey && !$("split-chat").hidden) scheduleSplit();
-  if (key === model.selected && !frame) frame = requestAnimationFrame(() => { frame = 0; drawLog(); });
+  if (key === model.selected && !frame) frame = requestAnimationFrame(() => { frame = 0; drawStream(); });
 }
 
 /* Everything around the message box */
@@ -550,7 +577,15 @@ function drawPicker(item) {
   if ($("effort-row").hidden) toggleEffort(false);
   drawMode(item, found);
   if ($("access").value !== item.access_mode) $("access").value = item.access_mode;
-  for (const id of ["agent", "model", "effort"]) $(id).disabled = busy(item);
+  if (!$("picker").hidden) {
+    $("reasoning-group").hidden = $("effort-row").hidden || !$("custom-row").hidden;
+    if (!$("reasoning-group").hidden) {
+      options($("reasoning"), steps.map((level, i) => [String(i), levelName(level)]), $("effort").value);
+    }
+  }
+  for (const id of ["agent", "model", "effort", "reasoning"]) {
+    if ($(id).disabled !== busy(item)) $(id).disabled = busy(item);
+  }
   const label = catalog.find(o => o.id === (item.model || item.active_model))?.label || item.model || item.active_model;
   const parts = [agentName(item.provider), label].filter(Boolean).join(" · ");
   if ($("picker-toggle").textContent !== parts) $("picker-toggle").textContent = parts;
@@ -1037,7 +1072,7 @@ function resetModelSearch() {
 $("agent").onchange = event => { resetModelSearch(); $("custom-row").hidden = true; act("provider", { data: event.target.value }); };
 $("model").onchange = event => {
   $("custom-row").hidden = event.target.value !== "*";
-  if (event.target.value === "*") $("custom").focus();
+  if (event.target.value === "*") { $("reasoning-group").hidden = true; $("custom").focus(); }
   else act("setModel", { model: event.target.value, effort: "" });
 };
 $("custom").onkeydown = event => {
@@ -1069,6 +1104,11 @@ choices($("agent"), option => {
   return el("i", { ariaHidden: "true" }, name ? logo(name) : option.textContent.slice(0, 1));
 });
 choices($("model"), null, $("model-search"));
+choices($("reasoning"));
+$("reasoning").onchange = () => {
+  $("effort").value = $("reasoning").value;
+  $("effort").dispatchEvent(new Event("change"));
+};
 dropdown($("access"), { up: true, end: true });
 
 /* Under the box: where the agent works, on which branch, and what it may do. */
