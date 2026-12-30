@@ -7,7 +7,7 @@ priv fn ssh_allowed(op: str) -> bool {
         "liveCosts" | "handoff" | "unifiedSearch" | "sshEnd" | "ready" | "select" | "find" | "fold" | "pinProject" | "pinChat" | "projectLook" | "uiPrefs" |
         "newChat" | "branchChat" | "renameChat" | "chatColor" | "addCategory" | "removeCategory" | "moveChat" | "archiveChat" |
         "chatView" | "closeProject" | "usagePage" | "usageRate" | "bookmark" | "chapter" | "recap" | "agentStatus" | "provider" | "setModel" | "listModels" |
-        "prompt" | "stop" | "unqueue" | "editQueued" | "resumeQueue" | "dismissRecovery" | "approvalDecision" |
+        "prompt" | "stop" | "unqueue" | "editQueued" | "resumeQueue" | "dismissRecovery" | "dismissQuestion" | "approvalDecision" |
         "fastMode" | "planMode" | "accessMode" | "full" | "newSession" | "clearMessages" | "compact" |
         "terminalOpen" | "terminalInput" | "terminalResize" | "terminalClose" |
         "files" | "filterFiles" | "mentionFiles" | "workspaceRead" | "workspaceSave" | "searchCode" |

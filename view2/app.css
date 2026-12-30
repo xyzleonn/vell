@@ -388,6 +388,131 @@ details[open] > summary::before { transform: rotate(45deg); }
 #approval button { max-width: 100%; height: auto; min-height: 2rem; white-space: normal; }
 #approval button:not(.primary) { background: var(--hover); }
 #approval button:not(.primary):hover { background: var(--on); }
+#question {
+  margin-bottom: var(--s4);
+  background: var(--raised);
+  border: var(--frame-width) solid var(--line);
+  border-radius: var(--radius);
+  overflow: clip;
+  font-size: .875rem;
+}
+#question:hover, #question:focus-within { border-color: var(--strong); }
+.q-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  min-height: 2.375rem;
+  padding: var(--s2) var(--s3) var(--s2) var(--s6);
+  border-bottom: 1px solid var(--line);
+}
+.q-dot {
+  flex: none;
+  width: .45rem;
+  height: .45rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.q-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+  color: var(--text);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.q-count {
+  flex: none;
+  font-size: .8125rem;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.q-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  padding: var(--s3);
+}
+.q-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s4);
+  width: 100%;
+  height: auto;
+  min-height: 2.25rem;
+  padding: var(--s3) var(--s5);
+  border-radius: var(--soft);
+  text-align: left;
+  white-space: normal;
+  color: var(--text);
+}
+.q-opt:hover { background: var(--hover); }
+.q-opt:focus-visible { background: var(--hover); outline: 2px solid var(--accent); outline-offset: -2px; }
+.q-num {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.375rem;
+  height: 1.375rem;
+  margin-top: .0625rem;
+  border-radius: calc(var(--radius) - 4px);
+  border: 1px solid var(--line);
+  background: var(--hover);
+  font: .75rem/1 var(--mono);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.q-opt:hover .q-num, .q-opt:focus-visible .q-num { border-color: var(--strong); color: var(--text); }
+.q-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+.q-label {
+  font-weight: 500;
+  color: var(--text);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.q-detail {
+  font-size: .8125rem;
+  color: var(--muted);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.q-go {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  margin-top: .1875rem;
+  color: var(--faint);
+  opacity: 0;
+  transition: opacity .12s ease;
+}
+.q-go svg { width: .875rem; height: .875rem; }
+.q-opt:hover .q-go, .q-opt:focus-visible .q-go { opacity: 1; color: var(--text); }
+.q-other {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  border-top: 1px solid var(--line);
+}
+#question .q-custom {
+  flex: 1;
+  min-width: 0;
+  height: 2rem;
+  padding: 0 var(--s5);
+  border: 1px solid var(--line);
+  border-radius: var(--soft);
+  background: var(--bg);
+  font-size: .875rem;
+}
+#question .q-custom:hover { border-color: var(--strong); }
+#question .q-custom:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.q-other .primary { height: 2rem; padding: 0 var(--s5); font-size: .8125rem; }
 #tasks {
   margin-bottom: var(--s4);
   background: var(--raised);
@@ -806,7 +931,7 @@ body.no-side #main, #side[hidden] + #main { border-left: 0; }
 @keyframes fade { from { opacity: 0; } }
 :root { --pop-in: .16s cubic-bezier(.2, .9, .25, 1.15); }
 .menu, dialog[open] { animation: drop var(--pop-in); }
-.menu.over, #picker, #effort-pop, #meter-more, #suggest, #approval, #limit { animation: rise var(--pop-in); }
+.menu.over, #picker, #effort-pop, #meter-more, #suggest, #approval, #question, #limit { animation: rise var(--pop-in); }
 /* Keep large modal surfaces stationary during WebKit CPU hover repaints. */
 dialog[open]::backdrop { animation: fade .16s ease-out; }
 :is(#usage, #settings, #workspace-files, #visual-review, #found-window)[open],

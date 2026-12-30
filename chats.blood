@@ -276,7 +276,10 @@ priv fn update_status(mut app: App, index: u64, was_busy: bool) needs { Desktop 
             else if run.stage == "active" || run.snapshot_phase == "after" { "running" } else { "pending" }
         app.saved.projects[index].attention = ""
     } else {
-        if was_busy { learn_from_reply(mut app, index) }
+        if was_busy {
+            learn_from_reply(mut app, index)
+            if !run.cancelled && !run.failure { question_from_reply(mut app, index) }
+        }
         if !app.saved.projects[index].queued.is_empty() { app.saved.projects[index].phase = "queued" }
         if was_busy && chat_id(app.saved.projects[index]) != app.saved.selected {
             app.saved.projects[index].attention = if run.failure { "failed" } else if run.cancelled { "" } else { "done" }

@@ -77,6 +77,19 @@ setTimeout(async () => {
     await wait(() => chat().chat_archived && $("input").value === "", "slash settled");
     archiveChat(chat(), "restore");
     await wait(() => !chat().chat_archived, "restore after slash settled");
+    chat().pending_question = {
+      title: "Which approach should we take?",
+      options: [
+        { label: "Minimal dock bar", detail: "Compact single-row picker" },
+        { label: "Stacked cards", detail: "Roomy descriptions per idea" }
+      ]
+    };
+    drawState();
+    if ($("question").hidden) throw Error("question hidden");
+    if ($("question").querySelectorAll(".q-opt").length !== 2) throw Error("question options");
+    if ($("question").querySelector(".q-title").textContent !== "Which approach should we take?") throw Error("question title");
+    $("question").querySelector(".only").click();
+    await wait(() => $("question").hidden && !chat().pending_question?.options?.length, "question dismiss");
     send("testResult", {data:"CHAT_UI_OK"});
   } catch (e) { send("testResult", {data:String(e)}); }
   send("quit");

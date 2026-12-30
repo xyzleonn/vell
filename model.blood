@@ -193,6 +193,7 @@ priv struct Project {
     chat_pinned: bool = false
     chat_archived: bool = false
     offer_archive: bool = false
+    pending_question: AgentQuestion = AgentQuestion {}
     chat_color: str = ""
     git_points: Vec<GitPoint> = []
     id: str = ""

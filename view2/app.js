@@ -738,6 +738,7 @@ function drawDock(item) {
   $("stop").disabled = item.phase === "stopping";
   drawMeter(item);
   drawTasks(item);
+  drawQuestion(item);
   const waiting = item.queued || [], key = JSON.stringify([idOf(item), waiting, item.queue_paused]);
   if (key === queueKey) return;
   queueKey = key;
@@ -762,13 +763,98 @@ function drawApproval(next) {
   if (box.dataset.key === key) return;
   box.dataset.key = key;
   box.hidden = !approval;
-  if (!approval) { box.replaceChildren(); return; }
+  if (!approval) { box.replaceChildren(); if (chat()) drawQuestion(chat()); return; }
   const id = approval.id || "";
   const buttons = (approval.options || []).map((option, at) => el("button", {
     type: "button", className: at ? "" : "primary", textContent: option.label, title: at === 0 ? shortcutHint("Alt Y") : at === approval.options.length - 1 ? shortcutHint("Alt N") : "",
     onclick: () => { buttons.forEach(b => { b.disabled = true; }); act("approvalDecision", { data: option.value, id }); }
   }));
   box.replaceChildren(el("pre", { textContent: approval.title, tabIndex: 0 }), el("div", {}, ...buttons));
+  if (chat()) drawQuestion(chat());
+}
+function answerQuestion(item, answer) {
+  const text = (answer || "").trim();
+  if (!item || !text) return;
+  item.pending_question = { title: "", options: [] };
+  drawQuestion(item);
+  if (!busy(item) || (item.tasks || []).every(t => t.status === "completed")) {
+    item.tasks = [];
+    drawTasks(item);
+  }
+  act("prompt", { data: text, mode: model.prefs.queue_by_default ? "queue" : "" });
+  stuck = true;
+  $("log").scrollTop = $("log").scrollHeight;
+  $("input").focus();
+}
+function dismissQuestion(item) {
+  if (!item) return;
+  item.pending_question = { title: "", options: [] };
+  drawQuestion(item);
+  act("dismissQuestion");
+  $("input").focus();
+}
+function drawQuestion(item) {
+  const box = $("question");
+  const q = item && !busy(item) && !approval && !item.queued?.length && item.pending_question?.options?.length >= 2
+    ? item.pending_question : null;
+  const key = q ? JSON.stringify([idOf(item), q.title || "", q.options]) : "";
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  box.hidden = !q;
+  if (!q) { box.replaceChildren(); return; }
+  const count = q.options.length;
+  const titleText = q.title || "Choose an approach";
+  const close = el("button", {
+    type: "button", className: "only", ariaLabel: "Dismiss question", title: "Dismiss (Esc)",
+    onclick: () => dismissQuestion(item)
+  }, svg("close"));
+  const head = el("div", { className: "q-head" },
+    el("span", { className: "q-dot", ariaHidden: "true" }),
+    el("span", { className: "q-title", textContent: titleText }),
+    el("span", { className: "q-count", textContent: `${count} ${count === 1 ? "idea" : "ideas"}` }),
+    close
+  );
+  const buttons = q.options.map((opt, at) => {
+    const body = el("span", { className: "q-body" }, el("span", { className: "q-label", textContent: opt.label }));
+    if (opt.detail) body.append(el("span", { className: "q-detail", textContent: opt.detail }));
+    return el("button", {
+      type: "button", className: "q-opt",
+      onclick: () => answerQuestion(item, opt.label),
+      onkeydown: event => {
+        if (event.key === "ArrowDown") { event.preventDefault(); (buttons[at + 1] || customInput).focus(); }
+        else if (event.key === "ArrowUp") { event.preventDefault(); (buttons[at - 1] || buttons[buttons.length - 1]).focus(); }
+        else if (event.key >= "1" && event.key <= String(count) && !event.metaKey && !event.ctrlKey && !event.altKey) {
+          event.preventDefault();
+          answerQuestion(item, q.options[Number(event.key) - 1].label);
+        }
+      }
+    },
+      el("span", { className: "q-num", ariaHidden: "true", textContent: String(at + 1) }),
+      body,
+      el("span", { className: "q-go", ariaHidden: "true" }, svg("send"))
+    );
+  });
+  const list = el("div", { className: "q-list", role: "group", ariaLabel: titleText }, ...buttons);
+  const customInput = el("input", {
+    type: "text", className: "q-custom", placeholder: "Or describe another idea…",
+    ariaLabel: "Custom answer", autocomplete: "off"
+  });
+  const customSend = el("button", { type: "submit", className: "primary", textContent: "Send", disabled: true });
+  customInput.oninput = () => { customSend.disabled = !customInput.value.trim(); };
+  customInput.onkeydown = event => {
+    if (event.key === "ArrowUp" && !customInput.value) { event.preventDefault(); buttons[buttons.length - 1]?.focus(); }
+  };
+  const other = el("form", {
+    className: "q-other",
+    onsubmit: event => {
+      event.preventDefault();
+      if (customInput.value.trim()) answerQuestion(item, customInput.value);
+    }
+  }, customInput, customSend);
+  box.onkeydown = event => {
+    if (event.key === "Escape") { event.preventDefault(); dismissQuestion(item); }
+  };
+  box.replaceChildren(head, list, other);
 }
 
 /* Composer */
@@ -896,6 +982,10 @@ function submit() {
   if (!busy(item) || (item.tasks || []).every(t => t.status === "completed")) {
     item.tasks = [];
     drawTasks(item);
+  }
+  if (item.pending_question?.options?.length) {
+    item.pending_question = { title: "", options: [] };
+    drawQuestion(item);
   }
   act("prompt", { data, mode: model.prefs.queue_by_default ? "queue" : "" });
   files.delete(key);

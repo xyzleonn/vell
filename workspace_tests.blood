@@ -2228,3 +2228,32 @@ test "linked_path resolves external absolute files and rejects git or traversal"
         std.sys.Fs.remove_tree(root)?
     }
 }
+
+test "question box extracts explicit [ask] blocks, detects natural multi-idea replies, and ignores code" {
+    assert question_lead("build a dashboard", true).contains("[ask:")
+    assert question_lead("build a dashboard", false).is_empty()
+    assert question_lead("/compact", true).is_empty()
+    assert ssh_allowed("dismissQuestion")
+
+    let reply = "Here are two ways to structure it.\n[ask: Which layout do you prefer?]\n- Minimal bar | Compact single-row dock above the composer\n- Card list | Roomy stacked options with descriptions\n[/ask]"
+    let (cleaned, parsed) = take_explicit_question(reply)
+    assert cleaned == "Here are two ways to structure it."
+    assert parsed is .Some(q) && q.title == "Which layout do you prefer?" && q.options.len() == 2
+    assert parsed is .Some(q2) && q2.options[0].label == "Minimal bar" && q2.options[0].detail.contains("Compact")
+
+    let natural = "I have a few ideas for the onboarding flow:\n1. **Guided checklist** — Step-by-step setup in the sidebar\n2. **Interactive sample** — Preload a demo project to explore\n3. **Blank canvas** — Start empty with quick hints\nWhich direction should we build?"
+    let nat = detect_natural_question(natural)
+    assert nat is .Some(nq) && nq.title == "Which direction should we build?" && nq.options.len() == 3
+    assert nat is .Some(nq2) && nq2.options[0].label == "Guided checklist" && nq2.options[0].detail.contains("Step-by-step")
+
+    let code_only = "Here is a snippet:\n```txt\n1. alpha\n2. beta\n```\nDoes that help?"
+    assert detect_natural_question(code_only).is_none()
+
+    let app = App { saved: Saved { projects: [Project { root: "/tmp/q", id: "/tmp/q" }], selected: "/tmp/q" }, connections: [Connection {}], state_file: "", state_root: "" }
+    append_message(mut app.saved.projects[0], "you", "design a landing page")
+    append_message(mut app.saved.projects[0], "agent", reply)
+    question_from_reply(mut app, 0)
+    assert app.saved.projects[0].messages[1].text == "Here are two ways to structure it."
+    assert app.saved.projects[0].pending_question.title == "Which layout do you prefer?"
+    assert app.saved.projects[0].pending_question.options.len() == 2
+}

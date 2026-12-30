@@ -1,0 +1,274 @@
+namespace workbench
+
+@derive(std.Json)
+priv struct QuestionOption {
+    label: str = ""
+    detail: str = ""
+}
+
+@derive(std.Json)
+priv struct AgentQuestion {
+    title: str = ""
+    options: Vec<QuestionOption> = []
+}
+
+/// Short prompt note teaching agents how to emit an interactive question box
+/// when they have multiple distinct ideas or approaches for creating something.
+priv fn question_lead(text: str, fresh: bool) -> str {
+    if !fresh || text.starts_with("/") { return "" }
+    "[When you have 2 to 5 distinct ideas or approaches for creating something and want the user to choose, end your reply with:\n[ask: Short question]\n- Option title | Optional one-line description\n- Second option | Optional one-line description\n[/ask]\nThe app shows this as an interactive choice box in chat. Keep the question and labels short.]\n\n"
+}
+
+priv fn q_strip_md(raw: str) -> str {
+    let s = raw.trim()
+    let out = ""
+    let b = std.bytes.of_str(s)
+    let i: u64 = 0
+    while i < b.len() {
+        let ch = b[i]
+        // Strip ** or __ or ` used for inline emphasis in extracted labels.
+        if (ch == 42 && i + 1 < b.len() && b[i + 1] == 42) || (ch == 95 && i + 1 < b.len() && b[i + 1] == 95) {
+            i += 2
+            continue
+        }
+        if ch == 96 {
+            i += 1
+            continue
+        }
+        let next = i + 1
+        while next < b.len() && (b[next] & 192) == 128 { next += 1 }
+        out.push(s[i..next])
+        i = next
+    }
+    out.trim().clone()
+}
+
+priv fn q_clip(raw: str, limit: u64) -> str {
+    let s = raw.trim()
+    if s.len() <= limit { return s.clone() }
+    let end = s.floor_char_boundary(limit)
+    "${s[0..end].trim()}…"
+}
+
+/// Strips a list marker such as "- ", "* ", "1. ", "2) ", "A. ", "b) " from a trimmed line.
+priv fn q_strip_list_marker(trimmed: str) -> Option<str> {
+    let b = std.bytes.of_str(trimmed)
+    if b.len() < 3 { return .None }
+    // "- " or "* "
+    if (b[0] == 45 || b[0] == 42) && b[1] == 32 {
+        return .Some(trimmed[2..trimmed.len()].trim().clone())
+    }
+    // "1. ", "1) ", "A. ", "A) ", "a. ", "a) "
+    let d = b[0]
+    let p = b[1]
+    let sp = b[2]
+    let is_key = (d >= 49 && d <= 57) || (d >= 65 && d <= 70) || (d >= 97 && d <= 102)
+    if is_key && (p == 46 || p == 41) && sp == 32 {
+        return .Some(trimmed[3..trimmed.len()].trim().clone())
+    }
+    .None
+}
+
+/// Splits a raw option body into label and optional detail.
+/// Supports explicit "Label | Detail", "**Label**: Detail", "**Label** — Detail", "Label — Detail", "Label: Detail".
+priv fn q_parse_option(raw: str, explicit: bool) -> Option<QuestionOption> {
+    let body = raw.trim()
+    if body.len() < 2 || body.len() > 260 { return .None }
+    let label = ""
+    let detail = ""
+    if explicit && body.contains("|") {
+        let idx = body.find("|") ?? 0
+        label = q_strip_md(body[0..idx])
+        detail = q_strip_md(body[idx + 1..body.len()])
+    } else if body.starts_with("**") {
+        let rest = body[2..body.len()]
+        if rest.contains("**") {
+            let end_bold = rest.find("**") ?? 0
+            label = q_strip_md(rest[0..end_bold])
+            let after = rest[end_bold + 2..rest.len()].trim()
+            if after.starts_with(":") { after = after[1..after.len()].trim() }
+            else if after.starts_with("—") { after = after[3..after.len()].trim() }
+            else if after.starts_with("–") { after = after[3..after.len()].trim() }
+            else if after.starts_with("- ") { after = after[2..after.len()].trim() }
+            detail = q_strip_md(after)
+        } else {
+            label = q_strip_md(body)
+        }
+    } else if body.contains(" — ") {
+        let idx = body.find(" — ") ?? 0
+        label = q_strip_md(body[0..idx])
+        detail = q_strip_md(body[idx + 5..body.len()])
+    } else if body.contains(" – ") {
+        let idx = body.find(" – ") ?? 0
+        label = q_strip_md(body[0..idx])
+        detail = q_strip_md(body[idx + 5..body.len()])
+    } else if body.contains(" - ") {
+        let idx = body.find(" - ") ?? 0
+        label = q_strip_md(body[0..idx])
+        detail = q_strip_md(body[idx + 3..body.len()])
+    } else if body.contains(": ") {
+        let idx = body.find(": ") ?? 0
+        let left = q_strip_md(body[0..idx])
+        if left.len() >= 2 && left.len() <= 56 {
+            label = move left
+            detail = q_strip_md(body[idx + 2..body.len()])
+        } else {
+            label = q_strip_md(body)
+        }
+    } else {
+        label = q_strip_md(body)
+    }
+    if label.len() < 2 { return .None }
+    .Some(QuestionOption {
+        label: q_clip(label, 72),
+        detail: if detail.is_empty() { "" } else { q_clip(detail, 140) }
+    })
+}
+
+/// Extracts and removes an explicit "[ask: ...] ... [/ask]" block from a reply.
+/// Returns (cleaned_text, Option<AgentQuestion>).
+priv fn take_explicit_question(text: str) -> (str, Option<AgentQuestion>) {
+    if !text.contains("[ask:") || !text.contains("[/ask]") {
+        return (text.clone(), .None)
+    }
+    let kept: Vec<str> = []
+    let found: Option<AgentQuestion> = .None
+    let in_block = false
+    let title = ""
+    let options: Vec<QuestionOption> = []
+    let block_lines: Vec<str> = []
+
+    for line in text.lines() {
+        let trimmed = line.trim()
+        if !in_block && found.is_none() && trimmed.starts_with("[ask:") && trimmed.ends_with("]") {
+            in_block = true
+            title = q_strip_md(trimmed[5..trimmed.len() - 1])
+            options.clear()
+            block_lines.clear()
+            block_lines.push(line.clone())
+            continue
+        }
+        if in_block {
+            block_lines.push(line.clone())
+            if trimmed == "[/ask]" {
+                in_block = false
+                if options.len() >= 2 {
+                    let q_title = if title.is_empty() { "Choose an approach" } else { q_clip(title, 140) }
+                    found = .Some(AgentQuestion { title: move q_title, options: options.clone() })
+                } else {
+                    for orig in block_lines { kept.push(orig.clone()) }
+                }
+                continue
+            }
+            if options.len() < 6 {
+                if q_strip_list_marker(trimmed) is .Some(body) {
+                    if q_parse_option(body, true) is .Some(opt) {
+                        options.push(move opt)
+                    }
+                }
+            }
+            continue
+        }
+        kept.push(line.clone())
+    }
+    if in_block {
+        for orig in block_lines { kept.push(orig.clone()) }
+    }
+    if found.is_some() {
+        (std.text.join(kept, "\n").trim().clone(), move found)
+    } else {
+        (text.clone(), .None)
+    }
+}
+
+priv fn q_has_question_intent(text: str) -> bool {
+    if text.contains("?") { return true }
+    dict_contains_ci(text, "which approach") ||
+        dict_contains_ci(text, "which option") ||
+        dict_contains_ci(text, "which direction") ||
+        dict_contains_ci(text, "which idea") ||
+        dict_contains_ci(text, "choose an option") ||
+        dict_contains_ci(text, "pick one") ||
+        dict_contains_ci(text, "let me know which") ||
+        dict_contains_ci(text, "would you prefer") ||
+        dict_contains_ci(text, "do you prefer") ||
+        dict_contains_ci(text, "welche option") ||
+        dict_contains_ci(text, "welchen ansatz") ||
+        dict_contains_ci(text, "welche idee")
+}
+
+/// Automatically detects when an agent naturally asks the user to choose among 2..6 ideas/options.
+priv fn detect_natural_question(text: str) -> Option<AgentQuestion> {
+    let trimmed_all = text.trim()
+    if trimmed_all.is_empty() || !q_has_question_intent(trimmed_all) { return .None }
+
+    let numbered: Vec<QuestionOption> = []
+    let bold_bullets: Vec<QuestionOption> = []
+    let best_question = ""
+    let in_code = false
+
+    for line in trimmed_all.lines() {
+        let trimmed = line.trim()
+        if trimmed.starts_with("```") {
+            in_code = !in_code
+            continue
+        }
+        if in_code || trimmed.is_empty() { continue }
+
+        if is_numbered_prefix(trimmed) {
+            if numbered.len() < 6 {
+                let body = trimmed[3..trimmed.len()].trim()
+                if q_parse_option(body, false) is .Some(opt) {
+                    numbered.push(move opt)
+                }
+            }
+            continue
+        }
+
+        if (trimmed.starts_with("- **") || trimmed.starts_with("* **")) && bold_bullets.len() < 6 {
+            let body = trimmed[2..trimmed.len()].trim()
+            if q_parse_option(body, false) is .Some(opt) {
+                bold_bullets.push(move opt)
+            }
+            continue
+        }
+
+        if trimmed.ends_with("?") && !trimmed.starts_with(">") {
+            let cleaned = q_strip_md(trimmed)
+            if cleaned.len() >= 6 && cleaned.len() <= 180 {
+                best_question = move cleaned
+            }
+        }
+    }
+
+    let options = if numbered.len() >= 2 { move numbered } else if bold_bullets.len() >= 2 { move bold_bullets } else { return .None }
+    let title = if best_question.is_empty() { "Choose an approach" } else { q_clip(best_question, 140) }
+    .Some(AgentQuestion { title: move title, options: move options })
+}
+
+/// Extracts an interactive question from the finished turn's agent reply.
+/// Strips explicit [ask: ...] blocks from the stored message text; leaves natural replies intact.
+priv fn question_from_reply(mut app: App, index: u64) {
+    let at = app.saved.projects[index].messages.len()
+    let last_agent: Option<u64> = .None
+    while at > 0 {
+        at -= 1
+        let role = app.saved.projects[index].messages[at].role.clone()
+        if role == "you" { break }
+        if role != "agent" { continue }
+        if last_agent.is_none() { last_agent = .Some(at) }
+        let (cleaned, explicit) = take_explicit_question(app.saved.projects[index].messages[at].text)
+        if explicit is .Some(q) {
+            app.saved.projects[index].messages[at].text = move cleaned
+            app.saved.projects[index].pending_question = move q
+            return
+        }
+    }
+    if last_agent is .Some(msg_idx) {
+        if detect_natural_question(app.saved.projects[index].messages[msg_idx].text) is .Some(q) {
+            app.saved.projects[index].pending_question = move q
+            return
+        }
+    }
+    app.saved.projects[index].pending_question = AgentQuestion {}
+}

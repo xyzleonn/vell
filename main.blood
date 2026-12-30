@@ -433,6 +433,7 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
         "newSession" => {
             if !app.saved.projects[index].running {
                 reset_agent(mut app.saved.projects[index], mut app.connections[index])
+                app.saved.projects[index].pending_question = AgentQuestion {}
                 append_message(mut app.saved.projects[index], "status", NEW_SESSION)
             }
         }
@@ -447,6 +448,7 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
         "clearMessages" => {
             if !app.saved.projects[index].running {
                 app.saved.projects[index].messages.clear()
+                app.saved.projects[index].pending_question = AgentQuestion {}
                 append_message(mut app.saved.projects[index], "status", "Conversation cleared.")
             }
         }
@@ -680,6 +682,9 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
         "projectMemory" | "saveTemplate" | "removeTemplate" => project_library(mut app, index, op, request)
         "dismissRecovery" => {
             if app.saved.projects[index].recovery == data { app.saved.projects[index].recovery = "" }
+        }
+        "dismissQuestion" => {
+            app.saved.projects[index].pending_question = AgentQuestion {}
         }
         "resumeQueue" => {
             if app.saved.projects[index].queue_paused {
