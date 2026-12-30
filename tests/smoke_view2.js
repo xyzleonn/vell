@@ -934,6 +934,10 @@ async function smoke() {
   const chatsBefore = model.projects.length;
   showPanel("swarm");
   await wait(() => $("swarm-start")?.textContent === "Start 3 agents", "No team is picked: " + $("swarm").textContent);
+  $("rpanel").style.flexBasis = "380px";
+  const tabIn = () => { const tab = $("panel-tab-swarm").getBoundingClientRect(), strip = $("ptabs").getBoundingClientRect(); return strip.width < 380 && tab.left >= strip.left && tab.right <= strip.right + 1 && getComputedStyle($("panel-tab-swarm")).visibility === "visible"; };
+  await wait(tabIn, "A narrow panel hides its open tab");
+  $("rpanel").style.flexBasis = "";
   $("swarm").querySelector("[data-squad=audit]").click();
   check($("swarm").querySelector("[data-squad=audit]").getAttribute("aria-pressed") === "true" && model.projects.length === chatsBefore, "Picking a team started it");
   $("swarm").querySelector(".swarm-role input[value=perf]").click();

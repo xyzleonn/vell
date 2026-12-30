@@ -138,7 +138,7 @@ $("panel-list").onclick = () => menu($("panel-list"), panelTabs.map(button => {
 function revealPanel() {
   const tabs = $("ptabs"), active = panelTabs[panels.indexOf(panel)];
   if (!tabs.clientWidth) return;
-  const widths = panelTabs.map(button => button.getBoundingClientRect().width);
+  const widths = panelTabs.map(button => button.getBoundingClientRect().width + 2); // and the gap
   let space = tabs.clientWidth - widths[panels.indexOf(panel)];
   panelTabs.forEach((button, index) => {
     const fits = button === active || widths[index] <= space;

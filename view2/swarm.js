@@ -113,7 +113,7 @@ function drawSwarmLauncher(slot, item, open, cancel) {
   if (key === swarmLauncherKey) return;
   swarmLauncherKey = key;
   const focused = slot.contains(document.activeElement) ? document.activeElement.id : "";
-  const unfolded = slot.querySelector(".swarm-own")?.open;
+  const unfolded = slot.querySelector(".swarm-extra:not([hidden])");
 
   const draft = swarmDraft();
   if (!draft.picked && catalog.squads.length) draft.picked = new Set(catalog.squads[0].template_ids);
@@ -136,12 +136,11 @@ function drawSwarmLauncher(slot, item, open, cancel) {
   });
   const which = picker("swarm-model", "Model", modelRows.find(([id]) => id === swarmModel)?.[1] || swarmModel, modelRows, swarmModel, id => { swarmModel = id; });
 
-  const task = el("textarea", { id: "swarm-task", rows: 3, value: draft.task, maxLength: 2000, placeholder: "For example: add a dark mode switch to the settings page",
+  const task = el("textarea", { id: "swarm-task", rows: 2, ariaLabel: "What should they do?", value: draft.task, maxLength: 2000, placeholder: "What should they do? For example: add a dark mode switch",
     oninput: () => { draft.task = task.value; } });
   const teams = catalog.squads.map(squad => {
-    const card = el("button", { type: "button", className: "swarm-team", onclick: () => { picked.clear(); squad.template_ids.forEach(id => picked.add(id)); paint(); } },
-      svg(swarmIcons[squad.id] || "branch"),
-      el("span", {}, el("strong", { textContent: squad.label }), el("small", { textContent: squad.desc })));
+    const card = el("button", { type: "button", title: squad.desc, onclick: () => { picked.clear(); squad.template_ids.forEach(id => picked.add(id)); paint(); } },
+      svg(swarmIcons[squad.id] || "branch"), squad.label);
     card.dataset.squad = squad.id;
     return card;
   });
@@ -152,19 +151,23 @@ function drawSwarmLauncher(slot, item, open, cancel) {
   const ownRole = el("input", { id: "swarm-own-role", type: "text", value: draft.role, maxLength: 60, placeholder: "Name, for example Translator", ariaLabel: "Name of your own agent", oninput: () => { draft.role = ownRole.value; } });
   const ownPrompt = el("textarea", { id: "swarm-own-prompt", rows: 2, value: draft.prompt, maxLength: 4000, placeholder: "What should it do?", ariaLabel: "Instructions for your own agent", oninput: () => { draft.prompt = ownPrompt.value; paint(); } });
 
+  const extra = el("div", { className: "swarm-extra", hidden: !(unfolded || draft.prompt || draft.role) }, ownRole, ownPrompt);
+  const own = el("button", { id: "swarm-own", type: "button", className: "swarm-role", onclick: () => { extra.hidden = !extra.hidden; own.setAttribute("aria-expanded", String(!extra.hidden)); if (!extra.hidden) ownRole.focus(); } },
+    el("span", {}, el("strong", { textContent: "Your own agent" }), el("small", { textContent: "Tell it what to do." })), svg("plus"));
+  own.setAttribute("aria-expanded", String(!extra.hidden));
+
   const start = el("button", { id: "swarm-start", type: "submit", className: "primary" });
-  const who = el("p", { className: "swarm-note" });
+  const who = el("p");
   const paint = () => {
     for (const card of teams) {
       const ids = catalog.squads.find(s => s.id === card.dataset.squad).template_ids;
       card.setAttribute("aria-pressed", String(ids.length === picked.size && ids.every(id => picked.has(id))));
     }
     for (const row of roles) row.lastChild.checked = picked.has(row.lastChild.value);
-    const n = count(), names = catalog.templates.filter(t => picked.has(t.id)).map(t => t.role);
-    if (draft.prompt.trim()) names.push(draft.role.trim() || "Your own agent");
+    const n = count();
     start.disabled = !n;
     start.textContent = n ? `Start ${n} agent${n > 1 ? "s" : ""}` : "Start";
-    who.textContent = n ? `${names.join(", ")}. ${n > 1 ? "Each one" : "It"} gets its own chat, works in this project's folder and uses your ${agentName(swarmProvider)} limit.` : "Pick at least one agent.";
+    who.textContent = n ? `${n > 1 ? "Each agent" : "The agent"} gets its own chat, works in this project's folder and uses your ${agentName(swarmProvider)} limit.` : "Pick at least one agent.";
   };
   const form = el("form", { className: "swarm-launch", onsubmit: event => {
     event.preventDefault();
@@ -178,14 +181,12 @@ function drawSwarmLauncher(slot, item, open, cancel) {
     // The first new chat puts the list here. If none comes, the form is ready again.
     setTimeout(() => { if (form.isConnected) { swarmLauncherKey = ""; drawSwarm(); } }, 3000);
   } },
-    el("section", {}, el("label", { htmlFor: "swarm-task", textContent: "What should they do?" }), task),
-    el("section", {}, el("h3", { textContent: "Who should work on it?" }),
-      el("div", { className: "swarm-teams", role: "group", ariaLabel: "Teams" }, ...teams),
-      el("details", { className: "swarm-own", open: Boolean(unfolded || draft.prompt) }, el("summary", { textContent: "Choose the agents yourself" }),
-        el("div", { className: "swarm-role-list" }, ...roles),
-        el("div", { className: "swarm-extra" }, el("strong", { textContent: "Add your own agent" }), ownRole, ownPrompt))),
-    el("section", {}, el("h3", { textContent: "Which AI should they use?" }), el("div", { className: "swarm-pickers" }, provider, which)),
-    el("footer", {}, who, ...(cancel ? [el("button", { type: "button", textContent: "Cancel", onclick: () => { swarmLauncherOpen = false; drawSwarm(); } })] : []), start));
+    el("div", { className: "swarm-box" }, task, el("div", { className: "swarm-row" }, provider, which,
+      ...(cancel ? [el("button", { type: "button", textContent: "Cancel", onclick: () => { swarmLauncherOpen = false; drawSwarm(); } })] : []), start)),
+    who,
+    el("div", { className: "swarm-teams", role: "group", ariaLabel: "Teams" }, ...teams),
+    el("div", { className: "swarm-role-list", role: "group", ariaLabel: "Agents" }, ...roles, own),
+    extra);
   form.onkeydown = event => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); form.requestSubmit(); } };
   paint();
   slot.replaceChildren(form);

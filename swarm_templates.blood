@@ -62,7 +62,7 @@ priv fn swarm_template_catalog(project_root: str) -> SwarmCatalog needs { std.sy
             role: "Code Reducer",
             provider: "codex",
             skills: ["blood-coding"],
-            summary: "Removes code nobody needs, without changing what it does.",
+            summary: "Removes code that nobody needs.",
             prompt: "Act as Code Reducer. Audit the active codebase for dead code, duplicated helpers, unnecessary abstractions, and bloated functions. Propose or apply minimal diffs that preserve all behavior and keep blood lint at 0 findings."
         },
         SwarmTemplate {
@@ -70,7 +70,7 @@ priv fn swarm_template_catalog(project_root: str) -> SwarmCatalog needs { std.sy
             role: "Performance",
             provider: "codex",
             skills: ["blood-coding", "blood-ui-accessibility"],
-            summary: "Finds what makes it slow and how to speed it up.",
+            summary: "Finds what is slow and speeds it up.",
             prompt: "Act as Performance Engineer. Profile hot paths in Blood and WebKitGTK UI rendering. Look for wasted allocations, redundant full-state snapshots, non-lazy rendering, or frame-budget jank. Suggest targeted, measurable optimizations."
         },
         SwarmTemplate {
