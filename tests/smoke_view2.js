@@ -497,6 +497,14 @@ async function smoke() {
   await wait(() => commands.find(c => c.cmd === "/fixture:codex-skill")?.hidden === false, "The skill did not come back");
   $("skills").close();
 
+  // A long second column must not break the words of the first one
+  const page = el("div", { className: "agent", style: "width:30rem;position:fixed;top:0" });
+  $("log").append(page);
+  markdown(page, "| Tab | What changed |\n|---|---|\n| **Checkpoints** | " + "Files are marked and the commit bar only shows when needed. ".repeat(4) + "|");
+  const word = page.querySelector("td strong");
+  check(word?.getClientRects().length === 1 && page.querySelector(".table").scrollWidth <= 481, "A table breaks words or grew too wide");
+  page.remove();
+
   // Notes become chats only when ticked
   $("open-notes").click();
   await wait(() => notesChat === a && !$("notes").hidden, "Notes did not open");

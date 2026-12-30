@@ -235,7 +235,8 @@ svg.line[data-tint]:not([data-tint=""]) { color: var(--tint) !important; }
 .agent .link { color: var(--accent); }
 .agent button.link { display: inline; height: auto; padding: 0; border-radius: 0; white-space: normal; text-decoration: underline; text-underline-offset: .2em; vertical-align: baseline; }
 .agent button.link:hover:not(:disabled) { background: none; opacity: .85; }
-.table { overflow-x: auto; }
+/* "anywhere" lets a column shrink to a few letters; whole words set its width here and a wide table scrolls. */
+.table { overflow-x: auto; overflow-wrap: break-word; }
 table { border-collapse: collapse; }
 th, td { padding: var(--s3) var(--s12) var(--s3) 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 th { font-weight: 500; color: var(--muted); }
