@@ -67,6 +67,16 @@ setTimeout(async () => {
     await wait(() => chat().chat_archived, "archive");
     archiveChat(chat(), "restore");
     await wait(() => !chat().chat_archived, "restore chat");
+    setInput("/archive");
+    submit();
+    await wait(() => chat().chat_archived && $("input").value === "", "slash archive");
+    archiveChat(chat(), "restore");
+    await wait(() => !chat().chat_archived, "restore after slash archive");
+    setInput("/settled");
+    submit();
+    await wait(() => chat().chat_archived && $("input").value === "", "slash settled");
+    archiveChat(chat(), "restore");
+    await wait(() => !chat().chat_archived, "restore after slash settled");
     send("testResult", {data:"CHAT_UI_OK"});
   } catch (e) { send("testResult", {data:String(e)}); }
   send("quit");

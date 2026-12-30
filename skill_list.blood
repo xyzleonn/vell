@@ -157,9 +157,25 @@ priv fn hide_skill(mut app: App, index: u64, cmd: str, hide: bool) needs { Deskt
     emit_commands(app, index)
 }
 
+priv fn is_archive_command(text: str) -> bool {
+    let cmd = text.trim().lower()
+    cmd == "/archive" || cmd == "/settled"
+}
+
 priv fn emit_commands(app: App, index: u64) needs { Desktop, std.sys.Env, std.sys.Fs } {
     let project = app.saved.projects[index]
     let items = commands_for(app, project.root, project.provider)
-    for item in mut items { item.hidden = hidden_by(app.saved.hidden_skills, item.cmd) }
+    for builtin in ["/archive", "/settled"] {
+        if custom_command(items, builtin).is_none() {
+            items.push(CustomCommand { cmd: builtin.clone(), desc: "Archive this chat", path: "", skill: false })
+        }
+    }
+    for item in mut items {
+        item.hidden = if is_archive_command(item.cmd) {
+            app.saved.hidden_skills.contains(item.cmd)
+        } else {
+            hidden_by(app.saved.hidden_skills, item.cmd)
+        }
+    }
     emit("commands", chat_id(project), std.json.encode(items))
 }

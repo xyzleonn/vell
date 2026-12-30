@@ -696,6 +696,18 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
             }
         }
         "prompt" => {
+            if is_archive_command(data) {
+                app.saved.projects[index].offer_archive = false
+                if app.saved.projects[index].chat_archived {
+                    persist(app)
+                    render(mut app)
+                    notice("Chat is already archived.")
+                } else {
+                    chat_action(mut app, "archiveChat", chat_id(app.saved.projects[index]), "1", request)
+                    notice("Chat archived. Find it under Archived.")
+                }
+                return
+            }
             let prompt_text = protected_prompt(excerpt(data, 60000))
             if habit_of(app.saved.projects, app.saved.habits, prompt_text) is .Some(habit) {
                 emit("habit", chat_id(app.saved.projects[index]), std.json.encode(habit))

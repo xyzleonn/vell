@@ -877,6 +877,17 @@ function submit() {
   const item = chat(), key = model.selected, list = files.get(key) || [];
   const text = $("input").value.trim();
   if (!item || (!text && !list.length)) return;
+  if (!list.length && /^\/(archive|settled)$/i.test(text)) {
+    drafts.set(key, "");
+    send("chatView", { key, draft: "" });
+    hideSuggest();
+    setInput("");
+    drawCaught([]);
+    if (item.chat_archived) { notice("Chat is already archived."); return; }
+    archiveChat(item, "archive");
+    notice("Chat archived. Find it under Archived.");
+    return;
+  }
   const images = list.filter(file => file.image), docs = list.filter(file => !file.image);
   if (images.length && busy(item)) { notice("Images can be sent when this turn is finished."); return; }
   const data = promptWithFiles(text, docs);

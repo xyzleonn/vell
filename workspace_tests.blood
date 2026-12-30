@@ -2204,6 +2204,10 @@ test "archiveChat field defaults and SSH allowlist" {
     let p = Project { root: "/tmp/p", id: "/tmp/p" }
     assert !p.chat_archived
     assert ssh_allowed("archiveChat")
+    assert is_archive_command("/archive")
+    assert is_archive_command("  /SETTLED  ")
+    assert !is_archive_command("/archive extra")
+    assert !is_archive_command("settled")
 }
 
 test "linked_path resolves external absolute files and rejects git or traversal" {
