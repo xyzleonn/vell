@@ -25,7 +25,7 @@ app="$stage/$name.app"
 res="$app/Contents/Resources"
 mkdir -p "$res" "$app/Contents/MacOS" "$stage/AppIcon.iconset"
 cp build/blood-workspace "$app/Contents/MacOS/$name"
-cp -R view view2 tools .agents .claude "$res/"
+cp -R view view2 remote tools .agents .claude "$res/"
 cp macos/Info.plist "$app/Contents/"
 # macOS wants plain numbers here; Settings shows the full version.
 release=$(sed -n 's/^priv const VELL_VERSION: str = "\([0-9.]*\).*"$/\1/p' updater.blood)

@@ -30,13 +30,24 @@ static const char *const ALLOWED[] = {
 static const char *const QUIET[] = {"uiPrefs", "focus", "vimMode", "vimKey", "terminalResize", "remote", "hidePreview", "chatView", "fold", "moveChat", NULL};
 
 static const char LOGIN_PAGE[] =
-    "<!doctype html><meta charset=utf-8><meta name=apple-mobile-web-app-capable content=yes>"
-    "<link rel=apple-touch-icon href=/icon-180.png><meta name=viewport content='width=device-width,initial-scale=1'>"
-    "<title>Bloodline</title><style>body{background:#0a0a0a;color:#eee;font:17px system-ui;display:grid;"
-    "place-content:center;height:90vh;margin:0}input,button{font:inherit;padding:12px;border:1px solid #333;"
-    "background:#141414;color:#eee;border-radius:6px}button{background:#b12235}</style>"
-    "<form method=post action=/login><h1>Bloodline</h1><input type=password name=\"password\" placeholder=Password "
-    "autocomplete=current-password required autofocus> <button>Open</button></form>";
+    "<!doctype html><meta charset=utf-8><meta name=color-scheme content='light dark'>"
+    "<meta name=viewport content='width=device-width,initial-scale=1,viewport-fit=cover'>"
+    "<meta name=apple-mobile-web-app-capable content=yes>"
+    "<meta name=apple-mobile-web-app-status-bar-style content=black-translucent>"
+    "<link rel=manifest href=/manifest.webmanifest><link rel=apple-touch-icon href=/icon-180.png>"
+    "<title>Vell</title><style>"
+    ":root{color-scheme:light dark;--bg:#000;--card:#111;--fg:#f5f5f5;--muted:#a8a8a8;--line:rgb(255 255 255 / 12%)}"
+    "@media(prefers-color-scheme:light){:root{--bg:#fcfcfc;--card:#fff;--fg:#18181b;--muted:#5c5c65;--line:rgb(0 0 0 / 12%)}}"
+    "*{box-sizing:border-box}body{background:var(--bg);color:var(--fg);font:16px/1.5 -apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif;"
+    "display:grid;place-content:center;min-height:100dvh;margin:0;padding:24px}"
+    "form{width:min(92vw,340px);padding:24px;border-radius:14px;background:var(--card);border:1px solid var(--line);display:grid;gap:14px}"
+    "h1{margin:0;font-size:20px;letter-spacing:-.02em}p{margin:0;font-size:14px;color:var(--muted)}"
+    "input,button{font:inherit;min-height:46px;padding:0 14px;border-radius:10px}"
+    "input{border:1px solid var(--line);background:var(--bg);color:var(--fg)}"
+    "button{border:0;background:var(--fg);color:var(--bg);font-weight:600;cursor:pointer}"
+    "</style><form method=post action=/login><h1>Vell</h1><p>Enter the remote password from Settings.</p>"
+    "<input type=password name=\"password\" placeholder=Password autocomplete=current-password required autofocus>"
+    "<button>Open</button></form>";
 
 static SoupServer *server;
 static char *root, *password;
@@ -221,7 +232,8 @@ static void http(SoupServer *unused_server, SoupServerMessage *message, const ch
         return;
     }
     /* iOS fetches these without the cookie when adding to the home screen. */
-    if (!signed_in(message) && strcmp(path, "/manifest.webmanifest") && strcmp(path, "/icon-180.png")) {
+    if (!signed_in(message) && strcmp(path, "/manifest.webmanifest") && strcmp(path, "/icon-180.png") &&
+        strcmp(path, "/icon-512.png")) {
         redirect(message, "/login");
         return;
     }

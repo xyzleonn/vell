@@ -335,9 +335,13 @@ int32_t bw_init(const char *directory, size_t length) {
     assets_directory = g_strdup(base);
     if (rebuilt_ui) {
         g_autofree char *parent = g_path_get_dirname(base);
+        g_autofree char *remote_pwa = g_build_filename(parent, "remote", NULL);
+        g_autofree char *remote_pwa_index = g_build_filename(remote_pwa, "index.html", NULL);
         g_autofree char *remote_view = g_build_filename(parent, "view", NULL);
         g_autofree char *remote_index = g_build_filename(remote_view, "index.html", NULL);
-        view_directory = g_file_test(remote_index, G_FILE_TEST_IS_REGULAR) ? g_steal_pointer(&remote_view) : g_strdup(base);
+        if (g_file_test(remote_pwa_index, G_FILE_TEST_IS_REGULAR)) view_directory = g_steal_pointer(&remote_pwa);
+        else if (g_file_test(remote_index, G_FILE_TEST_IS_REGULAR)) view_directory = g_steal_pointer(&remote_view);
+        else view_directory = g_strdup(base);
     } else {
         view_directory = g_strdup(base);
     }

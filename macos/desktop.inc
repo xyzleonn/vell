@@ -287,7 +287,11 @@ int32_t bw_init(const char *directory, size_t length) {
         }
         NSString *base = length ? stringOf(directory,length) :
             [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:(view2 ? @"view2" : @"view")];
-        view_directory = g_strdup([resources stringByAppendingPathComponent:@"view"].fileSystemRepresentation);
+        NSString *remoteDir = [resources stringByAppendingPathComponent:(view2 ? @"remote" : @"view")];
+        if (view2 && ![NSFileManager.defaultManager fileExistsAtPath:[remoteDir stringByAppendingPathComponent:@"index.html"]]) {
+            remoteDir = [resources stringByAppendingPathComponent:@"view"];
+        }
+        view_directory = g_strdup(remoteDir.fileSystemRepresentation);
         if (view2 && !ssh_window) serve_agents();
         page = [NSURL fileURLWithPath:[base stringByAppendingPathComponent:@"index.html"]];
         if (![NSFileManager.defaultManager fileExistsAtPath:page.path]) return 0;

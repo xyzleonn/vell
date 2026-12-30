@@ -215,12 +215,13 @@ class Web(unittest.TestCase):
         self.assertEqual(json.loads(self.receive(s)), {"op": "ready"})  # one notice, not one per refusal
 
     def test_home_screen_files_need_no_cookie(self):
-        for name in ("manifest.webmanifest", "icon-180.png"):
+        for name in ("manifest.webmanifest", "icon-180.png", "icon-512.png"):
             with open(os.path.join(self.view, name), "w") as f:
                 f.write("x")
         status, headers, _ = self.request("GET", "/manifest.webmanifest")
         self.assertEqual((status, headers["content-type"]), (200, "application/manifest+json"))
         self.assertEqual(self.request("GET", "/icon-180.png")[0], 200)
+        self.assertEqual(self.request("GET", "/icon-512.png")[0], 200)
 
     def test_duplicate_op_cannot_smuggle(self):
         _, s = self.upgrade(self.cookie())
