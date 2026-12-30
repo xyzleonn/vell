@@ -2214,7 +2214,8 @@ test "linked_path resolves external absolute files and rejects git or traversal"
         std.sys.Fs.make_dir_all(other)?
         std.sys.Fs.write("$other/README.md", std.bytes.of_str("hello linked"))?
         let resolved = linked_path(root, "$other/README.md")
-        assert resolved == "$other/README.md"
+        let expected = resolve("$other/README.md")
+        assert !expected.is_empty() && resolved == expected
         assert read_resolved(resolved) is .Some(body) && body == "hello linked"
         assert source_path(root, "$other/README.md").is_empty()
         assert linked_path(root, "$other/../vell-linked-path-other/README.md").is_empty()

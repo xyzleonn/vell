@@ -43,9 +43,15 @@ setTimeout(async () => {
     card.querySelector(".expand-preview").click();
     document.dispatchEvent(new KeyboardEvent("keydown", { key:"Escape" }));
     if (card.matches(":popover-open")) throw Error("escape");
-    imageButton(card.querySelector("img").src, "fixture").click();
-    document.querySelector(".image-viewer").click();
+    const previewButton = imageButton(card.querySelector("img").src, "fixture");
+    document.body.append(previewButton);
+    previewButton.click();
+    const viewer = document.querySelector(".image-viewer");
+    viewer.dispatchEvent(new PointerEvent("pointerdown", { bubbles:true, clientX:1, clientY:1 }));
+    viewer.dispatchEvent(new PointerEvent("pointerup", { bubbles:true, clientX:1, clientY:1 }));
     if (document.querySelector(".image-viewer[open]")) throw Error("image");
+    await wait(() => document.activeElement === previewButton, "image focus");
+    previewButton.remove();
     setInput("abc".repeat(500));
     $("input").setSelectionRange(11, 11);
     grow();
@@ -54,18 +60,19 @@ setTimeout(async () => {
     drawState();
     if ($("archive-choice").hidden) throw Error("banner");
     $("archive-no").click();
-    await wait(() => $("archive-choice").hidden && !chat().archived, "keep");
+    await wait(() => $("archive-choice").hidden && !chat().chat_archived, "keep");
     chat().offer_archive = true;
     drawState();
     $("archive-yes").click();
-    await wait(() => chat().archived, "archive");
+    await wait(() => chat().chat_archived, "archive");
     archiveChat(chat(), "restore");
-    await wait(() => !chat().archived, "restore chat");
+    await wait(() => !chat().chat_archived, "restore chat");
     send("testResult", {data:"CHAT_UI_OK"});
   } catch (e) { send("testResult", {data:String(e)}); }
   send("quit");
 }, 700);
 JS
-BLOOD_WORKSPACE_STATE="$tmp/state" HOME="$tmp" XDG_STATE_HOME="$tmp/state" BLOOD_WORKSPACE_SMOKE=1 build/blood-workspace "$tmp/view" "$tmp/fixture" > "$tmp/result"
+exe=${1:-build/blood-workspace}
+BLOOD_WORKSPACE_STATE="$tmp/state" HOME="$tmp" XDG_STATE_HOME="$tmp/state" BLOOD_WORKSPACE_SMOKE=1 "$exe" "$tmp/view" "$tmp/fixture" > "$tmp/result"
 cat "$tmp/result"
 grep -q CHAT_UI_OK "$tmp/result"

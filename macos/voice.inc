@@ -23,11 +23,31 @@ static void stop_dictation(void) {
     if (!closed) voice_message(@"voiceState",@"idle");
 }
 
+static NSString *whisper_binary(void) {
+    g_autofree char *found = g_find_program_in_path("whisper-cli");
+    if (found) return @(found);
+    for (NSString *path in @[@"/opt/homebrew/bin/whisper-cli", @"/usr/local/bin/whisper-cli"]) {
+        if ([NSFileManager.defaultManager isExecutableFileAtPath:path]) return path;
+    }
+    return nil;
+}
+
 static void transcribe(NSURL *wav) {
+    NSString *binary = whisper_binary();
+    if (!binary) {
+        stop_dictation();
+        voice_message(@"notice",@"whisper-cli was not found. Install whisper-cpp to dictate locally.");
+        return;
+    }
+    NSString *model = [NSHomeDirectory() stringByAppendingPathComponent:@".local/share/whisper/ggml-base.bin"];
+    if (![NSFileManager.defaultManager isReadableFileAtPath:model]) {
+        stop_dictation();
+        voice_message(@"notice",@"Whisper base model not found at ~/.local/share/whisper/ggml-base.bin.");
+        return;
+    }
     voice_message(@"voiceState",@"transcribing");
     NSTask *task = [NSTask new];
-    task.executableURL = [NSURL fileURLWithPath:@"/opt/homebrew/bin/whisper-cli"];
-    NSString *model = [NSHomeDirectory() stringByAppendingPathComponent:@".local/share/whisper/ggml-base.bin"];
+    task.executableURL = [NSURL fileURLWithPath:binary];
     task.arguments = @[@"-m",model,@"-l",@"auto",@"-nt",@"-otxt",@"-f",wav.path];
     task.standardOutput = task.standardError = NSFileHandle.fileHandleWithNullDevice;
     transcriber = task;

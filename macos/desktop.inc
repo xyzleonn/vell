@@ -60,6 +60,10 @@ static void update_header(void) {
 - (void)windowDidEnterFullScreen:(NSNotification *)note { update_header(); }
 - (void)windowDidExitFullScreen:(NSNotification *)note { update_header(); }
 - (BOOL)windowShouldClose:(NSWindow *)sender { close_workspace(); return NO; }
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)flag {
+    if (!flag && window) [window makeKeyAndOrderFront:nil];
+    return YES;
+}
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
     close_workspace();
     return NSTerminateCancel;
@@ -70,6 +74,11 @@ static void update_header(void) {
  decisionHandler:(void (^)(WKNavigationActionPolicy))reply {
     NSURL *url = action.request.URL;
     BOOL web = [@[@"http", @"https"] containsObject:url.scheme];
+    if (view != shell && web && !action.targetFrame) {
+        [view loadRequest:action.request];
+        reply(WKNavigationActionPolicyCancel);
+        return;
+    }
     BOOL allowed = view == shell ? [url isEqual:page] && action.targetFrame.mainFrame : web;
     if (view == shell && action.targetFrame && !action.targetFrame.mainFrame && action.sourceFrame.mainFrame)
         allowed = [url isEqual:[page.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"artifact.html"]];
@@ -80,7 +89,7 @@ static void update_header(void) {
 - (void)webView:(WKWebView *)view didFinishNavigation:(WKNavigation *)navigation {
     if (view == shell) update_header();
     if (view == mine || view == agent) {
-        const char *url = view.URL.absoluteString.UTF8String;
+        const char *url = view.URL.absoluteString.UTF8String ?: "";
         event(view == agent ? "webAgentUrl" : "webUrl", "", url, strlen(url));
         if (view == mine) event("webReady", "", url, strlen(url));
     }
@@ -106,6 +115,7 @@ static void update_header(void) {
     if ([op isEqual:@"captureViewport"]) { snapshot(NULL); return; }
     if ([@[@"voiceStart",@"voiceStop",@"voiceCancel"] containsObject:op]) {
         if ([NSBundle.mainBundle objectForInfoDictionaryKey:@"NSMicrophoneUsageDescription"]) dictation(op);
+        else if ([op isEqual:@"voiceStart"]) voice_message(@"notice",@"Dictation requires running Vell.app with microphone permission.");
         return;
     }
     NSData *json = [NSJSONSerialization dataWithJSONObject:msg.body options:0 error:nil];
@@ -189,8 +199,8 @@ int32_t bw_init(const char *directory, size_t length) {
         if (![NSFileManager.defaultManager fileExistsAtPath:page.path]) return 0;
         signal(SIGPIPE, SIG_IGN);
         children = g_hash_table_new(g_str_hash, g_str_equal);
-        NSRect screen = NSScreen.mainScreen.visibleFrame;
-        NSRect rect = NSMakeRect(0,0,MIN(1440,screen.size.width),MIN(900,screen.size.height-32));
+        NSRect screen = NSScreen.mainScreen ? NSScreen.mainScreen.visibleFrame : NSMakeRect(0,0,1440,900);
+        NSRect rect = NSMakeRect(0,0,MAX(520,MIN(1440,screen.size.width)),MAX(360,MIN(900,screen.size.height-32)));
         window = [[NSWindow alloc] initWithContentRect:rect styleMask:NSWindowStyleMaskTitled |
             NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
             backing:NSBackingStoreBuffered defer:NO];
@@ -220,7 +230,9 @@ int32_t bw_init(const char *directory, size_t length) {
         [window makeKeyAndOrderFront:nil];
         [NSApp activateIgnoringOtherApps:YES];
         [shell loadFileURL:page allowingReadAccessToURL:page.URLByDeletingLastPathComponent];
-        g_timeout_add_seconds(20,tick,NULL);
+        tick_id = g_timeout_add_seconds(20,tick,NULL);
+        sigterm_id = g_unix_signal_add(SIGTERM,close_on_signal,NULL);
+        sigint_id = g_unix_signal_add(SIGINT,close_on_signal,NULL);
         return 1;
     }
 }
@@ -257,7 +269,9 @@ void bw_display(const char *json, size_t length) {
     if (ssh_backend) { ssh_display(json, length); return; }
     @autoreleasepool {
         web_broadcast(json,length);
-        [shell evaluateJavaScript:[NSString stringWithFormat:@"window.receive?.(%@)",stringOf(json,length)]
+        NSString *payload = stringOf(json,length);
+        if (!payload) return;
+        [shell evaluateJavaScript:[NSString stringWithFormat:@"window.receive?.(%@)",payload]
                 completionHandler:nil];
     }
 }
@@ -267,6 +281,7 @@ void bw_choose(const char *purpose, size_t length) {
     NSOpenPanel *panel = NSOpenPanel.openPanel;
     panel.canChooseFiles = [@[@"skillFile",@"soulFile"] containsObject:key];
     panel.canChooseDirectories = !panel.canChooseFiles;
+    panel.canCreateDirectories = panel.canChooseDirectories;
     [panel beginSheetModalForWindow:window completionHandler:^(NSModalResponse result) {
         if (result == NSModalResponseOK) {
             const char *path = panel.URL.fileSystemRepresentation;
@@ -276,8 +291,10 @@ void bw_choose(const char *purpose, size_t length) {
 }
 void bw_copy(const char *text, size_t length) {
     if (ssh_backend) return;
+    NSString *value = stringOf(text,length);
+    if (!value) return;
     [NSPasteboard.generalPasteboard clearContents];
-    [NSPasteboard.generalPasteboard setString:stringOf(text,length) forType:NSPasteboardTypeString];
+    [NSPasteboard.generalPasteboard setString:value forType:NSPasteboardTypeString];
 }
 void bw_window(const char *action, size_t length) {
     if (ssh_backend) return;

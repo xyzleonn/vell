@@ -801,13 +801,11 @@ function imageButton(src, name) {
       el("button", { className: "only", ariaLabel: "Close image", onclick: () => viewer.close() }, svg("close")),
       el("img", { alt: name, src }));
     viewer.setAttribute("closedby", "any");
-    viewer.onclose = () => { viewer.remove(); syncFrame(); };
-    if (!("closedBy" in HTMLDialogElement.prototype)) {
-      let downOut = false;
-      const out = e => { const r = viewer.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
-      viewer.onpointerdown = e => { downOut = e.target === viewer && out(e); };
-      viewer.onpointerup = e => { if (downOut && e.target === viewer && out(e)) viewer.close(); downOut = false; };
-    }
+    viewer.onclose = () => { viewer.remove(); syncFrame(); if (button.isConnected) button.focus(); };
+    let downOut = false;
+    const out = e => { const r = viewer.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
+    viewer.onpointerdown = e => { downOut = e.target === viewer && out(e); };
+    viewer.onpointerup = e => { if (downOut && e.target === viewer && out(e)) viewer.close(); downOut = false; };
     document.body.append(viewer);
     viewer.showModal();
     syncFrame();

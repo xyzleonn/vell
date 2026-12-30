@@ -52,6 +52,8 @@ typedef struct {
 
 static GQueue events = G_QUEUE_INIT;
 static GHashTable *children;
+static GSocketService *agent_service;
+static guint tick_id, sigterm_id, sigint_id;
 #ifndef __APPLE__
 static GtkWidget *window, *layout, *stack, *preview_box;
 static bool framed, frame_shown;
@@ -60,10 +62,9 @@ static WebKitWebView *parked;
 static bool agent_tab, halted, browser_allowed;
 static unsigned browser_epoch;
 static char *shell_uri, *preview_address, *artifact_uri, *assets_directory;
-static guint preview_retry, tick_id, sigterm_id, sigint_id, close_timeout_id;
+static guint preview_retry, close_timeout_id;
 static unsigned preview_attempts;
 static bool preview_load_failed;
-static GSocketService *agent_service;
 #endif
 static bool closed;
 #ifndef __APPLE__
@@ -1183,17 +1184,17 @@ int32_t bw_kind(const char *path, size_t length) {
 
 void bw_shutdown(void) {
     closed = true;
-#ifndef __APPLE__
     browser_epoch++;
+#ifndef __APPLE__
     if (artery_picker) {
         g_subprocess_force_exit(artery_picker);
         g_clear_object(&artery_picker);
     }
+#endif
     if (agent_service) {
         g_socket_service_stop(agent_service);
         g_clear_object(&agent_service);
     }
-#endif
     if (!children) return;
 #ifdef __APPLE__
     if (!ssh_backend) stop_dictation();
@@ -1229,10 +1230,10 @@ void bw_shutdown(void) {
     }
     if (state_lock >= 0) { close(state_lock); state_lock = -1; }
     g_queue_clear_full(&events, g_free);
-#ifndef __APPLE__
     g_clear_handle_id(&tick_id, g_source_remove);
     g_clear_handle_id(&sigterm_id, g_source_remove);
     g_clear_handle_id(&sigint_id, g_source_remove);
+#ifndef __APPLE__
     g_clear_handle_id(&close_timeout_id, g_source_remove);
     g_clear_handle_id(&preview_retry, g_source_remove);
     if (window) { gtk_widget_destroy(window); window = NULL; shell_view = preview_view = parked = NULL; }

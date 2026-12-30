@@ -65,6 +65,7 @@ void bw_preview(const char *url, size_t length) {
     if ([s isEqual:@"reload"]) { [preview reload]; return; }
     if ([s isEqual:@"pick"]) {
         WKWebView *source = preview;
+        if (!source) return;
         [window makeFirstResponder:source];
         [source callAsyncJavaScript:@(PICK_SCRIPT) arguments:@{} inFrame:nil inContentWorld:isolated()
           completionHandler:^(id result, NSError *error) {

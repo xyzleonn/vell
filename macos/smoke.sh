@@ -115,7 +115,9 @@ if (document.querySelector("#ptabs")) setTimeout(async () => {
   showPanel("diff");
   $("panel-tab-diff").focus();
   const tab = getComputedStyle($("panel-tab-diff"));
-  check("open tab has no bar or stripe", tab.boxShadow === "none" && tab.backgroundColor === "rgba(0, 0, 0, 0)");
+  check("open tab uses a grey pill without a stripe", tab.boxShadow === "none"
+    && tab.backgroundColor !== "rgba(0, 0, 0, 0)"
+    && getComputedStyle($("panel-tab-diff"), "::after").content === "none");
   key("`", { code: "Backquote", ctrlKey: true });
   await frame();
   check("terminal shortcut from a tab", $("term").contains(document.activeElement));
