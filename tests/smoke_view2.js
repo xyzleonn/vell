@@ -76,6 +76,13 @@ async function smoke() {
     [...openMenu.querySelectorAll(".item")].find(row => row.textContent === label).click();
     await wait(() => !openMenu, "Chat filter menu stayed open");
   };
+  const projectToggle = () => $("chats").querySelector(".project-toggle");
+  projectToggle().focus();
+  projectToggle().click();
+  check(projectToggle().getAttribute("aria-expanded") === "false" && $("chats").querySelectorAll(".pick").length === 1, "Project did not fold independently");
+  check(document.activeElement === projectToggle(), "Folding lost keyboard focus");
+  projectToggle().click();
+  check($("chats").querySelectorAll(".pick").length === 2, "Project did not reopen");
   // Picker
   await wait(() => catalogs.get("codex")?.options.some(o => o.id === "fixture-codex-deep"), "Models did not load");
   press(document.body, "m", { ctrlKey: true });
@@ -96,8 +103,20 @@ async function smoke() {
     if (inPicker) check(!$("picker").hidden, `Choosing in ${id} closed the picker`);
   };
   check(!$("picker").hidden && document.activeElement === $("agent-choices").querySelector('[aria-checked="true"]'), "The picker did not open on the agent");
-  $("model").value = "fixture-codex-deep";
-  $("model").dispatchEvent(new Event("change"));
+  const search = $("model-search");
+  search.focus();
+  search.value = "missing-model";
+  search.dispatchEvent(new Event("input"));
+  check(!$("model-empty").hidden && !$("model-choices").childElementCount, "Missing empty search feedback");
+  search.value = "CODEX-DEEP";
+  search.dispatchEvent(new Event("input"));
+  check($("model-empty").hidden && $("model-choices").childElementCount === 1, "Model ID search failed");
+  press(search, "ArrowDown");
+  check(document.activeElement === $("model-choices").firstElementChild, "Cannot enter model results");
+  search.focus();
+  press(search, "Enter");
+  search.value = "";
+  search.dispatchEvent(new Event("input"));
   await wait(() => chat().model === "fixture-codex-deep", "Model was not set");
   const slide = async at => {
     await wait(() => !$("effort").disabled && steps.length === 3, "The slider has the wrong stops: " + steps);
@@ -143,20 +162,6 @@ async function smoke() {
   check($("input").value === "Say: hello from the microphone", "A cancelled recording added text");
   type("");
 
-  // Dictation
-  type("Say:");
-  $("voice").click();
-  await wait(() => $("voice").ariaPressed === "true", "Recording did not start");
-  await new Promise(done => setTimeout(done, 300));
-  $("voice").click();
-  await wait(() => $("input").value === "Say: hello from the microphone" && voice === "idle", "No dictated text: " + $("input").value);
-  $("voice").click();
-  await wait(() => voice === "recording", "Recording did not start again");
-  press(document.body, "Escape");
-  await wait(() => voice === "idle", "Escape did not cancel the recording");
-  check($("input").value === "Say: hello from the microphone", "A cancelled recording added text");
-  type("");
-
   // Mode
   const modeRow = async label => { await wait(() => { if (!openMenu) $("mode").click(); return openMenu; }, "Mode did not open"); [...openMenu.querySelectorAll(".item")].find(n => n.textContent.startsWith(label)).click(); await wait(() => !openMenu, "Mode stayed open"); };
   await modeRow("Fast");
@@ -175,7 +180,9 @@ async function smoke() {
   await wait(() => $("hello-project").textContent === "Moonbase" && $("chats").querySelector("svg[data-tint=green]"), "The project look did not change");
   $("hello-project").click();
   check(openMenu.textContent.includes("Moonbase") && openMenu.textContent.includes("Open folder"), "The project name opens no list");
-  [...openMenu.querySelectorAll(".item")][1].click();
+  const otherProject = [...openMenu.querySelectorAll(".item")].find(node => node.getAttribute("aria-checked") === "false");
+  check(otherProject, "No other project offered");
+  otherProject.click();
   await wait(() => shown === b, "The project list did not switch");
   select(a);
   await wait(() => shown === a, "Could not go back to the first project");
@@ -190,6 +197,8 @@ async function smoke() {
   send("moveChat", { key: a, data: "Review" });
   send("chatColor", { key: a, data: "green" });
   await wait(() => $("chats").querySelector(".chat-folder")?.textContent.includes("Review") && $("chats").querySelector(".label-dot[data-tint=green]"), "Folder or chat label missing");
+  $("settled").click();
+  check($("settled").getAttribute("aria-pressed") === "true" && $("chats").querySelectorAll(".pick").length === 2, "Settled missed idle chats");
   await filterChats("Pinned");
   check($("chats").querySelectorAll(".pick").length === 1, "Pinned filter included an unpinned project");
   await filterChats("Needs you");

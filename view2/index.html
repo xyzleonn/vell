@@ -35,7 +35,10 @@
     <button type="button" id="new-chat" data-icon="compose" title="New chat (Ctrl+N)">New chat</button>
     <button type="button" id="find-box" data-icon="search" aria-haspopup="dialog" aria-controls="found-window">Search<kbd>Ctrl P</kbd></button>
     <button type="button" id="open-inbox" aria-controls="inbox">Approvals</button>
-    <button type="button" id="chat-filter" aria-haspopup="menu" aria-controls="chats" title="Filter sidebar chats">All chats</button>
+    <div id="chat-filters" role="group" aria-label="Filter chats">
+      <button type="button" id="chat-filter" aria-haspopup="menu" aria-expanded="false" aria-controls="chats" title="Filter sidebar chats">All chats</button>
+      <button type="button" id="settled" data-icon="check" aria-pressed="false" aria-controls="chats" title="Chats without running or queued work">Settled</button>
+    </div>
     <nav id="chats" aria-label="Chats"></nav>
     <div id="foot">
       <button type="button" id="open-issues" title="Issues on GitHub (Ctrl+I)">Issues</button>
@@ -92,7 +95,11 @@
             <input type="file" id="files" multiple hidden>
             <div id="picker" role="dialog" aria-label="Agent and model" hidden>
               <div class="group"><h3>Agent</h3><select id="agent" aria-label="Agent"></select></div>
-              <div class="group"><h3>Model</h3><select id="model" aria-label="Model"></select></div>
+              <div class="group">
+                <input id="model-search" type="search" aria-label="Search models" aria-controls="model-choices" placeholder="Search models…" autocomplete="off" spellcheck="false">
+                <select id="model" aria-label="Model"></select>
+                <p id="model-empty" role="status" hidden>No matching models</p>
+              </div>
               <label id="custom-row" hidden>Model ID <input id="custom" maxlength="128" autocomplete="off" spellcheck="false"></label>
             </div>
           </form>

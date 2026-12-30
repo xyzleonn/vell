@@ -124,12 +124,14 @@ function dropdown(select, place = {}) {
 }
 
 /* A <select> laid open: every option is a button, one click picks it. The select stays the source of truth. */
-function choices(select, mark) {
+function choices(select, mark, search) {
   const group = el("div", { className: "choices", id: select.id + "-choices", role: "radiogroup", ariaLabel: select.getAttribute("aria-label") });
   const value = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
   const paint = () => {
     const held = group.contains(document.activeElement);
-    const opts = [...select.options];
+    const query = search?.value.trim().toLowerCase();
+    const opts = [...select.options].filter(o => !query || o.textContent.toLowerCase().includes(query) || o.value.toLowerCase().includes(query));
+    if (search) $("model-empty").hidden = opts.length > 0;
     const hasSelected = opts.some(o => o.selected);
     group.replaceChildren(...opts.map((option, i) => {
       const button = el("button", { type: "button", className: "choice", role: "radio", title: option.textContent,
@@ -142,8 +144,18 @@ function choices(select, mark) {
       button.setAttribute("aria-checked", String(option.selected));
       return button;
     }));
-    if (held) group.querySelector('[aria-checked="true"]')?.focus();
+    if (held) (group.querySelector('[tabindex="0"]') || search)?.focus();
   };
+  if (search) {
+    search.oninput = paint;
+    search.onkeydown = event => {
+      if (event.isComposing || !["Enter", "ArrowDown", "ArrowUp"].includes(event.key)) return;
+      event.preventDefault();
+      const choice = event.key === "ArrowUp" ? group.lastElementChild : group.firstElementChild;
+      if (event.key === "Enter") choice?.click();
+      else choice?.focus();
+    };
+  }
   // Arrows walk the buttons; Enter or Space picks, as a click does.
   group.onkeydown = event => {
     const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];

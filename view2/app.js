@@ -58,7 +58,9 @@ function notice(text) {
 }
 
 /* Sidebar */
-let sideKey = "";
+let sideKey = "", sideSelection = "";
+const foldedProjects = new Set();
+const visibleChats = new Map();
 /* What a chat is doing is decided in usage.blood; here the seconds only count on. */
 const works = new Map();
 let hasTimedWork = false;
@@ -116,23 +118,51 @@ function archiveAction(item) {
 const sidebarProjects = () => model.projects.filter(p => !p.parent).sort((a, b) => b.project_pinned - a.project_pinned);
 const chatFilters = { all: "All chats", pinned: "Pinned", active: "Active", input: "Needs you", archived: "Archived" };
 let chatFilter = "all", pinsClosed = false;
+function filterSidebar(key) {
+  chatFilter = key;
+  foldedProjects.clear();
+  pinsClosed = false;
+  drawSide();
+}
+$("settled").onclick = () => filterSidebar(chatFilter === "settled" ? "all" : "settled");
 $("chat-filter").onclick = event => menu(event.currentTarget, Object.entries(chatFilters).map(([key, label]) => ({
-  label, toggle: true, on: key === chatFilter, run: () => { chatFilter = key; drawSide(); }
+  label, toggle: true, on: key === chatFilter, run: () => filterSidebar(key)
 })), { name: "Filter chats" });
 function matchesFilter(item, owner) {
   if (chatFilter === "archived") return Boolean(item.chat_archived);
   if (item.chat_archived) return false;
   if (chatFilter === "pinned") return owner.project_pinned || item.chat_pinned;
-  if (chatFilter === "active") return busy(item) || works.get(idOf(item))?.state === "waiting";
+  if (chatFilter === "active" || chatFilter === "settled") {
+    const active = busy(item) || works.get(idOf(item))?.state === "waiting";
+    return chatFilter === "active" ? active : !active;
+  }
   if (chatFilter === "input") return works.get(idOf(item))?.state === "input";
   return true;
 }
 function drawSide() {
-  const key = JSON.stringify([chatFilter, pinsClosed, model.selected, model.projects.map(p => [idOf(p), p.project_pinned, p.chat_pinned, p.chat_archived, p.category, p.categories, p.chat_color, p.running, p.parent, p.root, p.label, p.icon, p.tint, nameOf(p), works.get(idOf(p))?.state, works.get(idOf(p))?.label])]);
-  if (key === sideKey) return;
+  const key = JSON.stringify([chatFilter, pinsClosed, [...foldedProjects], model.projects.map(p => [idOf(p), p.project_pinned, p.chat_pinned, p.chat_archived, p.category, p.categories, p.chat_color, p.running, p.parent, p.root, p.label, p.icon, p.tint, nameOf(p), works.get(idOf(p))?.state, works.get(idOf(p))?.label])]);
+  if (key === sideKey) {
+    if (sideSelection === model.selected) return;
+    const old = visibleChats.get(sideSelection), next = visibleChats.get(model.selected);
+    old?.parentElement.classList.remove("on");
+    old?.removeAttribute("aria-current");
+    next?.parentElement.classList.add("on");
+    next?.setAttribute("aria-current", "true");
+    sideSelection = model.selected;
+    return;
+  }
+  sideSelection = model.selected;
+  visibleChats.clear();
+  const children = new Map();
+  for (const item of model.projects) {
+    if (!item.parent) continue;
+    if (!children.has(item.parent)) children.set(item.parent, []);
+    children.get(item.parent).push(item);
+  }
   sideKey = key;
   const focused = document.activeElement?.closest("#chats") ? document.activeElement.dataset : null;
-  $("chat-filter").replaceChildren(svg("filter"), chatFilters[chatFilter]);
+  $("chat-filter").replaceChildren(chatFilters[chatFilter] || chatFilters.all, svg("down"));
+  $("settled").setAttribute("aria-pressed", String(chatFilter === "settled"));
   const pinned = [], regular = [], rows = [];
   function chatRow(item, standalone = false) {
     const own = idOf(item), work = works.get(own), on = own === model.selected;
@@ -142,6 +172,7 @@ function drawSide() {
     if (work?.state === "working") { const time = el("span", { className: "time", ariaHidden: "true" }); time.dataset.timer = own; pick.append(time); }
     if (work?.state) pick.append(el("span", { className: "mark " + work.state, title: work.label }, svg(statusIcons[work.state] || "chat"), work.state === "input" ? work.label : el("span", { className: "sr", textContent: work.label })));
     pick.dataset.key = own;
+    visibleChats.set(own, pick);
     if (on) pick.setAttribute("aria-current", "true");
     const row = el("div", { className: on ? "chat on" : "chat", oncontextmenu: event => chatMenu(event, item) }, pick, ...(item.chat_archived ? [] : [pinButton(item)]));
     if (item.chat_color) {
@@ -149,6 +180,7 @@ function drawSide() {
       dot.dataset.tint = item.chat_color;
       pick.prepend(dot);
     }
+    if (!standalone) row.classList.add("nested");
     if (standalone) pick.append(el("small", { textContent: projectName(item) }));
     // The first chat is the project itself; "Close project" in the command list removes it.
     if (item.parent) row.append(el("button", { type: "button", className: "close only", ariaLabel: `Close ${nameOf(item)}`, onclick: () => closeChat(item) }, svg("close")));
@@ -156,15 +188,27 @@ function drawSide() {
   }
   for (const owner of sidebarProjects()) {
     const id = idOf(owner), target = owner.project_pinned ? pinned : regular;
-    const chats = [owner, ...model.projects.filter(other => other.parent === id)].filter(item => matchesFilter(item, owner));
+    const chats = [owner, ...(children.get(id) || [])].filter(item => matchesFilter(item, owner));
     if (!chats.length) continue;
     const pins = chats.filter(p => p.chat_pinned);
     if (!owner.project_pinned) pinned.push(...pins.map(item => chatRow(item, true)));
     if (chatFilter === "pinned" && !owner.project_pinned) continue;
+    const folded = foldedProjects.has(id);
+    const count = chats.length - (owner.project_pinned ? 0 : pins.length);
+    const heading = el("button", { type: "button", className: "project-toggle",
+      ariaExpanded: String(!folded), onclick: () => {
+        if (folded) foldedProjects.delete(id);
+        else foldedProjects.add(id);
+        drawSide();
+      } }, lookOf(owner), el("span", { textContent: projectName(owner) }),
+      el("small", { textContent: String(count) }), svg(folded ? "forward" : "down"));
+    heading.dataset.key = id;
+    heading.dataset.kind = "fold";
     target.push(el("div", { className: "project", title: owner.root, oncontextmenu: event => projectMenu(event, owner) },
-      lookOf(owner), el("h2", { textContent: projectName(owner) }), pinButton(owner, true),
+      heading, pinButton(owner, true),
       el("button", { type: "button", className: "only", title: "Edit project", ariaLabel: `Edit ${projectName(owner)}`, onclick: () => editLook(owner) }, svg("edit")),
       el("button", { type: "button", className: "only", title: "New chat", ariaLabel: `New chat in ${projectName(owner)}`, onclick: () => newChat(id) }, svg("plus"))));
+    if (folded) continue;
     if (owner.project_pinned) target.push(...pins.map(item => chatRow(item)));
     for (const category of ["", ...owner.categories]) {
       const members = chats.filter(item => !item.chat_pinned && item.category === category);
@@ -193,7 +237,7 @@ function drawSide() {
   }
   rows.push(...regular);
   if (!rows.length && model.projects.length) rows.push(el("button", { type: "button", className: "reset-filter",
-    textContent: "No matches · Show all chats", onclick: () => { chatFilter = "all"; drawSide(); $("chat-filter").focus(); } }));
+    textContent: "No matches · Show all chats", onclick: () => { filterSidebar("all"); $("chat-filter").focus(); } }));
   $("chats").replaceChildren(...rows);
   tickWork();
   if (focused?.key) {
@@ -976,6 +1020,7 @@ function togglePicker(open = $("picker").hidden) {
   $("picker-toggle").setAttribute("aria-expanded", String(open));
   $("custom-row").hidden = true;
   if (!open) return;
+  resetModelSearch();
   toggleEffort(false);
   openMeter(false);
   drawPicker(chat());
@@ -984,7 +1029,12 @@ function togglePicker(open = $("picker").hidden) {
 }
 $("picker-toggle").onclick = () => togglePicker();
 $("effort-toggle").onclick = () => toggleEffort();
-$("agent").onchange = event => { $("custom-row").hidden = true; act("provider", { data: event.target.value }); };
+function resetModelSearch() {
+  if (!$("model-search").value) return;
+  $("model-search").value = "";
+  $("model-search").dispatchEvent(new Event("input"));
+}
+$("agent").onchange = event => { resetModelSearch(); $("custom-row").hidden = true; act("provider", { data: event.target.value }); };
 $("model").onchange = event => {
   $("custom-row").hidden = event.target.value !== "*";
   if (event.target.value === "*") $("custom").focus();
@@ -998,7 +1048,7 @@ $("custom").onkeydown = event => {
   act("setModel", { model: value, effort: "" });
   event.target.value = "";
   $("custom-row").hidden = true;
-  $("model").previousElementSibling.focus();
+  $("model-search").focus();
 };
 $("effort").oninput = () => { sliding = true; paintEffort(); };
 $("access").onchange = event => act("accessMode", { mode: event.target.value });
@@ -1018,7 +1068,7 @@ choices($("agent"), option => {
   const name = binding ? logoFor(binding.base_url) : agentMarks[option.value];
   return el("i", { ariaHidden: "true" }, name ? logo(name) : option.textContent.slice(0, 1));
 });
-choices($("model"));
+choices($("model"), null, $("model-search"));
 dropdown($("access"), { up: true, end: true });
 
 /* Under the box: where the agent works, on which branch, and what it may do. */
