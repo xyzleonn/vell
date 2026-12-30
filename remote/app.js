@@ -75,13 +75,23 @@
     btn.addEventListener("click", () => $(btn.dataset.close)?.close());
   }
 
-  /* iOS virtual keyboard viewport sync (locks shell to visualViewport even when iOS scrolls on focus) */
+  /* iOS virtual keyboard viewport sync:
+     Keep .shell full-bleed (inset: 0) when keyboard is closed because iOS standalone PWAs
+     report a shorter visualViewport.height than the real screen height. Only pin to
+     visualViewport while the virtual keyboard is actually open. */
   function syncViewportHeight() {
     const vv = window.visualViewport;
     if (!vv) return;
-    document.documentElement.style.setProperty("--app-h", `${Math.round(vv.height)}px`);
-    document.documentElement.style.setProperty("--vv-top", `${Math.round(vv.offsetTop)}px`);
-    document.documentElement.toggleAttribute("data-keyboard", window.innerHeight - vv.height > 100);
+    const html = document.documentElement;
+    const keyboardOpen = window.innerHeight - vv.height > 120;
+    html.toggleAttribute("data-keyboard", keyboardOpen);
+    if (keyboardOpen) {
+      html.style.setProperty("--app-h", `${Math.round(vv.height)}px`);
+      html.style.setProperty("--vv-top", `${Math.round(vv.offsetTop)}px`);
+    } else {
+      html.style.removeProperty("--app-h");
+      html.style.removeProperty("--vv-top");
+    }
     if (window.scrollY !== 0) window.scrollTo(0, 0);
     if (stuck) $("log").scrollTop = $("log").scrollHeight;
   }

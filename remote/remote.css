@@ -151,14 +151,16 @@ button:focus-visible, textarea:focus-visible, input:focus-visible, summary:focus
 /* App Shell */
 .shell {
   position: fixed;
-  top: var(--vv-top, 0px);
-  left: 0;
-  right: 0;
-  height: var(--app-h);
+  inset: 0;
   display: flex;
   width: 100%;
   overflow: hidden;
   background: var(--bg);
+}
+:root[data-keyboard] .shell {
+  top: var(--vv-top, 0px);
+  bottom: auto;
+  height: var(--app-h, 100%);
 }
 
 .sidebar {
@@ -561,7 +563,7 @@ details.work > pre {
 .dock {
   flex: none;
   background: var(--bg);
-  padding: 6px calc(var(--safe-right) + 12px) max(10px, var(--safe-bottom)) calc(var(--safe-left) + 12px);
+  padding: 6px calc(var(--safe-right) + 12px) max(12px, calc(var(--safe-bottom) - 14px)) calc(var(--safe-left) + 12px);
   display: flex;
   flex-direction: column;
   gap: 8px;
