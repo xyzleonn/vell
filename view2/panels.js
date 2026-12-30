@@ -1,6 +1,14 @@
 "use strict";
 /* Changes, terminal, command list and settings: everything that stays closed until asked for. */
 
+/* Every tab starts with the same line (name, one plain sentence, actions) and says the same way that it is empty. */
+const panelHead = (title, text, ...actions) => el("header", { className: "panel-head" },
+  el("div", {}, el("h2", { textContent: title }), el("p", { textContent: text })),
+  ...(actions.length ? [el("div", { className: "panel-actions" }, ...actions)] : []));
+const panelButton = (label, icon, run, extra = {}) => el("button", { type: "button", onclick: run, ...extra }, svg(icon), label);
+const emptyPanel = (icon, title, text, ...actions) => el("div", { className: "panel-empty" },
+  svg(icon), el("strong", { textContent: title }), el("p", { textContent: text }), ...actions);
+
 /* Changes */
 let diffKey = "", wasBusy = false;
 const diffOpen = () => !$("rpanel").hidden && !$("diff").hidden;
@@ -8,7 +16,7 @@ function filesOf(diff) {
   const out = [];
   const lines = diff.split("\n");
   let file = null, header = false;
-  const start = () => { file = { path: "", rows: [], add: 0, del: 0 }; out.push(file); };
+  const start = () => { file = { path: "", rows: [], add: 0, del: 0, state: "" }; out.push(file); };
   const clean = text => text.replace(/^[ab]\//, "").replace(/ \((?:before|after)\)$/, "").replace(/\t.*$/, "");
   lines.forEach((row, i) => {
     if (row.startsWith("diff --git ")) { start(); header = true; file.path = clean(row.slice(row.lastIndexOf(" b/") + 1)); return; }
@@ -17,10 +25,13 @@ function filesOf(diff) {
       header = true;
       const after = clean(lines[i + 1].slice(4));
       file.path = after === "/dev/null" ? clean(row.slice(4)) : after;
+      if (after === "/dev/null") file.state = "Deleted";
+      else if (clean(row.slice(4)) === "/dev/null") file.state = "New";
       return;
     }
     if (!file) return;
-    if (row.startsWith("@@")) { header = false; file.rows.push(["hunk", row]); return; }
+    if (row.startsWith("@@")) { header = false; if (row.startsWith("@@ line ")) file.state = "New"; file.rows.push(["hunk", row]); return; }
+    if (header && /^(new file|deleted file|rename from) /.test(row)) file.state = { n: "New", d: "Deleted", r: "Renamed" }[row[0]];
     if (header) { if (row.startsWith("Binary files")) file.rows.push(["hunk", "Binary file"]); return; }
     if (row.startsWith("+")) { file.add++; file.rows.push(["add", row]); }
     else if (row.startsWith("-")) { file.del++; file.rows.push(["del", row]); }
@@ -30,30 +41,41 @@ function filesOf(diff) {
 }
 /* A deleted "-- x" line followed by an added "++ y" line looks like a file header; a real one is followed by a hunk. */
 const inHunk = (lines, i) => !lines[i + 2]?.startsWith("@@");
+/* "@@ -1,4 +12,6 @@ name" says where a block starts; people read "Line 12". */
+const hunkLabel = text => text.replace(/^@@ (?:-\S+ \+|line )(\d+)\S* @@ ?(.*)$/, (_, at, near) => `Line ${Math.max(1, at)}${near ? " · " + near.trim() : ""}`);
+const noChanges = {
+  uncommitted: "Everything in this project is committed.",
+  turn: "The last message did not change any files.",
+  branch: "This branch has no changes compared to its base."
+};
 function drawDiff(item, switched) {
   const finished = wasBusy && !busy(item) && !switched;
   wasBusy = busy(item);
   if (!diffOpen()) return;
   if (switched || finished) act("gitDiff", { scope: $("scope").value });
-  const key = idOf(item) + "\0" + (item.diff || "");
+  const scope = $("scope").value, key = [idOf(item), scope, item.diff || ""].join("\0");
   if (key === diffKey) return;
   const same = diffKey.startsWith(idOf(item) + "\0");
   const closed = new Set(same ? [...$("diff-files").querySelectorAll("details:not([open])")].map(node => node.dataset.path) : []);
   diffKey = key;
   const list = filesOf(item.diff || "");
   const total = list.reduce((sum, f) => [sum[0] + f.add, sum[1] + f.del], [0, 0]);
+  $("commit").hidden = scope !== "uncommitted" || !list.length;
   $("diff-sum").textContent = list.length ? `${list.length} ${list.length === 1 ? "file" : "files"}, +${total[0]} −${total[1]}` : "";
   const top = same ? $("diff-files").scrollTop : 0;
   $("diff-files").replaceChildren(...(list.length ? list.map((file, i) => {
-    const rows = file.rows.slice(0, 1500).map(([kind, text]) => el("span", { className: kind, textContent: text || " " }));
+    const rows = file.rows.slice(0, 1500).map(([kind, text]) => el("span", { className: kind, textContent: (kind === "hunk" ? hunkLabel(text) : text) || " " }));
     if (file.rows.length > 1500) rows.push(el("span", { className: "hunk", textContent: `${file.rows.length - 1500} more lines` }));
     const node = el("details", { className: "file", open: !closed.has(file.path) && (i < 12) },
-      el("summary", {}, el("span", { className: "path", textContent: file.path, title: file.path }),
-        el("span", { className: "plus", textContent: `+${file.add}` }), el("span", { className: "minus", textContent: `−${file.del}` })),
+      el("summary", { title: file.path }, el("span", { className: "path", textContent: file.path.split("/").pop() }),
+        el("span", { className: "dir", textContent: file.path.split("/").slice(0, -1).join("/") }),
+        ...(file.state ? [el("span", { className: "file-state", textContent: file.state })] : []),
+        ...(file.add ? [el("span", { className: "plus", textContent: `+${file.add}` })] : []),
+        ...(file.del ? [el("span", { className: "minus", textContent: `−${file.del}` })] : [])),
       el("pre", { tabIndex: 0 }, el("code", {}, ...rows)));
     node.dataset.path = file.path;
     return node;
-  }) : [el("p", { textContent: "No changes here." })]));
+  }) : [emptyPanel("changes", "No changes here.", noChanges[scope])]));
   $("diff-files").scrollTop = top;
 }
 function showDiff(open = !diffOpen()) {
@@ -63,19 +85,19 @@ function showDiff(open = !diffOpen()) {
 /* The side panel: one place with tabs for everything that stays closed until asked for. */
 let panel = "diff";
 const panelMeta = {
-  diff: { icon: "changes", hint: "Git diff & commit" },
-  term: { icon: "terminal", hint: "Project shell" },
-  browser: { icon: "globe", hint: "Live preview & agent tab" },
-  "linked-file": { icon: "code", hint: "Linked file preview" },
+  diff: { icon: "changes", hint: "What was edited, and commit" },
+  term: { icon: "terminal", hint: "A shell in this project" },
+  browser: { icon: "globe", hint: "Your page and the agent's" },
+  "linked-file": { icon: "code", hint: "The file you clicked in a chat" },
   swarm: { icon: "branch", hint: "Parallel agent chats" },
-  inbox: { icon: "inbox", hint: "Pending tool permissions" },
-  timeline: { icon: "clock", hint: "Agent steps & runs" },
-  "split-chat": { icon: "second", hint: "Second chat side-by-side" },
-  board: { icon: "plan", hint: "Tasks from notes & issues" },
-  notes: { icon: "notes", hint: "Project scratchpad" },
-  ctx: { icon: "usage", hint: "Tokens & prompt details" },
-  review: { icon: "check", hint: "Checks & merge center" },
-  points: { icon: "undo", hint: "Git restore points" }
+  inbox: { icon: "inbox", hint: "Agents waiting for your OK" },
+  timeline: { icon: "clock", hint: "What happened in this chat" },
+  "split-chat": { icon: "second", hint: "A second chat next to this one" },
+  board: { icon: "plan", hint: "One chat per task" },
+  notes: { icon: "notes", hint: "One page per project" },
+  ctx: { icon: "usage", hint: "What the agent knows" },
+  review: { icon: "check", hint: "Test the project, merge copies" },
+  points: { icon: "undo", hint: "Go back to an earlier state" }
 };
 const panelTabs = [...$("ptabs").querySelectorAll("[data-panel]")];
 const panels = panelTabs.map(button => button.dataset.panel);
@@ -189,13 +211,15 @@ function openPanel(tab, takeFocus = true) {
   if (tab === "ctx") { contextKey = ""; $("context-preview")?.remove(); drawContext(); }
   if (tab === "notes") { switchNotes(); if (takeFocus) $("notes-text").focus(); }
 }
+function noLinkedFile() {
+  $("linked-file").querySelector(".linked-head").hidden = true;
+  $("linked-content").replaceChildren(emptyPanel("code", "No file open", "Click a file name in the chat and it opens here."));
+}
+noLinkedFile();
 function switchPanel() {
   linkedFile = null;
-  $("linked-path").textContent = "Select a file link in chat";
-  $("linked-path").title = "";
-  if ($("linked-copy")) $("linked-copy").hidden = true;
-  $("linked-view").hidden = true;
-  $("linked-content").replaceChildren(el("p", { className: "none", textContent: "Click any file link in chat to preview it here." }));
+  noLinkedFile();
+  serveOpen = null;
   termAsk = null;
   // Hiding the old shell would drop the keyboard; it goes to the message box, never into another shell.
   if ($("term").contains(document.activeElement)) {
@@ -229,6 +253,20 @@ for (const [id, way, icon] of [["web-back", "back", "back"], ["web-forward", "fo
   $(id).onclick = () => act("browserNav", { data: way });
 }
 let agentPage = false, agentUrl = "", stopped = false;
+/* The start command only takes a row once the project has one, or when it was asked for. */
+let serveOpen = null;
+function syncServe() {
+  const item = chat(), open = serveOpen ?? Boolean(item?.preview_command || item?.preview_running);
+  $("serve").hidden = $("serve-log").hidden = agentPage || !open;
+  $("web-serve").hidden = agentPage;
+  $("web-serve").setAttribute("aria-expanded", String(open));
+}
+function toggleServe(open) {
+  serveOpen = open;
+  syncServe();
+  if (open) $("serve-command").focus();
+}
+$("web-serve").onclick = () => toggleServe($("serve").hidden);
 function browserTab(agent, notify = true) {
   agentPage = agent;
   syncComparison();
@@ -237,7 +275,11 @@ function browserTab(agent, notify = true) {
   $("web-mine").setAttribute("aria-pressed", String(!agent));
   $("url").value = agent ? agentUrl : chat()?.preview_url || "";
   $("url").readOnly = agent;
-  $("address").querySelector("[type=submit]").hidden = $("serve").hidden = agent;
+  syncServe();
+  $("frame").replaceChildren(agent
+    ? emptyPanel("bot", "The agent has no page open", "Ask it to look at a website and you can watch here.")
+    : emptyPanel("globe", "Open a page", "Type an address or a search above, or start this project's own server.",
+      panelButton("Start a server", "server", () => toggleServe(true), { className: "outline" })));
   $("web-pick").disabled = !$("url").value;
   $("web-stop").hidden = !agent && !stopped && !agentUrl;
   $("web-stop").dataset.action = stopped ? "resume" : "stop";
@@ -305,7 +347,7 @@ function openBrowser() {
   browserTab(agentPage, false);
   $("serve-command").value = item.preview_command || "";
   $("serve-log").textContent = "";
-  $("serve-go").textContent = item.preview_running ? "Stop" : "Run";
+  $("serve-go").textContent = item.preview_running ? "Stop server" : "Start server";
   // Coming back to the tab keeps the page as it was left, scroll and history included.
   if (!agentPage && item.preview_url && browsing !== model.selected) { browsing = model.selected; act("previewShow", browse()); }
   requestAnimationFrame(syncFrame);
@@ -336,7 +378,7 @@ function drawContext() {
   const item = chat();
   if (!item) return;
   const meter = meters.get(idOf(item)), attached = files.get(idOf(item)) || [];
-  const key = JSON.stringify([idOf(item), meter, homeOf(item).memory, attached.map(file => file.name)]);
+  const key = JSON.stringify([idOf(item), meter, homeOf(item).memory, attached.map(file => file.name), busy(item), can(item, "compact")]);
   if (key === contextKey) return;
   contextKey = key;
   const preview = $("context-preview");
@@ -344,24 +386,25 @@ function drawContext() {
   const output = keepPreview ? preview : el("pre", { id: "context-preview", tabIndex: 0 });
   output.dataset.chat = idOf(item);
   const link = (label, run) => el("button", { type: "button", className: "outline", textContent: label, onclick: run });
+  const card = (title, text, ...rest) => el("article", { className: "panel-card" }, el("h3", { textContent: title }), el("p", { textContent: text }), el("div", { className: "links" }, ...rest));
+  const actions = [panelButton("Start over", "refresh", () => act("newSession"), { disabled: busy(item), title: "Keep this chat, but let the agent begin with an empty memory" })];
+  if (can(item, "compact")) actions.unshift(panelButton("Compact", "compare", () => act("compact"), { disabled: busy(item), title: "Shorten the conversation to a summary to make room" }));
   $("ctx").replaceChildren(
-    ...(meter ? [el("h3", { textContent: `${meter.pct}% full` }), el("div", { className: "track " + meter.level }, el("i", { style: `width:${Math.max(meter.pct, 1)}%` })), el("p", { textContent: `${meter.text}, ${meter.free}` }),
-      el("dl", {}, ...meter.rows.map(row => el("div", {}, el("dt", { textContent: row.label }), el("dd", { textContent: row.value }))))] : []),
-    el("h3", { textContent: "Context inspector" }),
-    el("p", { textContent: "Preview the next prompt without provider history or image data." }),
-    link("Preview context", () => act("inspectContext", { data: promptWithFiles($("input").value.trim(), attached.filter(f => !f.image)) })),
-    output,
-    el("h3", { textContent: "Project memory" }),
-    el("p", { textContent: homeOf(item).memory || "No shared instructions yet." }),
-    link("Edit memory", () => openMemory(homeOf(item))),
-    el("h3", { textContent: "Sent with every new session" }),
-    el("div", { className: "links" }, link("context.md", () => openSettings("context")), link("design.md", () => openSettings("design")), link("soul.md", () => openSettings("soul")), link("Dictionary", () => openWords())),
-    el("h3", { textContent: "Attached to the next message" }),
-    el("p", { textContent: attached.length ? attached.map(file => file.name).join(", ") : "Nothing." }),
-    el("div", { className: "links" }, link("Compact", () => act("compact")), link("Start over", () => act("newSession"))));
+    panelHead("Context", "What the agent knows in this chat.", ...actions),
+    ...(meter ? [el("article", { className: "panel-card" },
+      el("div", { className: "ctx-fill" }, el("strong", { textContent: `${meter.pct}% full` }), el("span", { textContent: `${meter.text}, ${meter.free}` })),
+      el("div", { className: "track " + meter.level }, el("i", { style: `width:${Math.max(meter.pct, 1)}%` })),
+      el("dl", {}, ...meter.rows.map(row => el("div", {}, el("dt", { textContent: row.label }), el("dd", { textContent: row.value })))))] : []),
+    el("div", { className: "ctx-cards" },
+      card("Project memory", homeOf(item).memory || "Things every chat in this project should know. Nothing written yet.", link("Edit memory", () => openMemory(homeOf(item)))),
+      card("Always sent along", "Your own rules, for every new chat in every project.",
+        link("Facts · context.md", () => openSettings("context")), link("Look · design.md", () => openSettings("design")), link("Tone · soul.md", () => openSettings("soul")), link("Dictionary", () => openWords()))),
+    card("Your next message", attached.length ? "Attached: " + attached.map(file => file.name).join(", ") : "No files attached. See everything that is sent together with what you type.",
+      link("Preview context", () => act("inspectContext", { data: promptWithFiles($("input").value.trim(), attached.filter(f => !f.image)) }))));
+  $("ctx").lastElementChild.append(output);
 }
 
-$("scope").onchange = event => { $("commit").hidden = event.target.value !== "uncommitted"; act("gitDiff", { scope: event.target.value }); };
+$("scope").onchange = event => { diffKey = ""; drawDiff(chat(), false); act("gitDiff", { scope: event.target.value }); };
 $("commit").onsubmit = async event => {
   event.preventDefault();
   const message = $("commit-text").value.trim();
@@ -507,8 +550,8 @@ function actions() {
     add("Chat color label", () => organizeChat(item, true));
     add("Split conversations", () => openSplit());
     add("Approvals inbox", () => showPanel("inbox"));
-    add("Merge center and automated QA", () => showPanel("review"));
-    add("Git checkpoints", () => showPanel("points"));
+    add("Checks and merge", () => showPanel("review"));
+    add("Checkpoints", () => showPanel("points"));
     add("Edit project", () => editLook(home), projectName(home));
     add("Terminal", () => showTerminal(), "Ctrl `");
     add("Change agent or model", () => togglePicker(true), "Ctrl M");
@@ -906,17 +949,20 @@ function drawInbox() {
     if (!item) continue;
     const question = entry.question;
     const choices = el("div", { className: "decisions" });
-    for (const option of question.options) choices.append(el("button", {
-      className: "outline", textContent: option.label, onclick: () => {
+    question.options.forEach((option, at) => choices.append(el("button", {
+      className: at ? "" : "primary", textContent: option.label, onclick: () => {
         for (const button of choices.children) button.disabled = true;
         send("approvalDecision", { chat: entry.chat, id: question.id, data: option.value });
       }
-    }));
-    rows.push(el("article", {},
-      el("button", { textContent: projectName(item) + " / " + nameOf(item) + " · " + entry.count, onclick: () => select(entry.chat) }),
+    })));
+    rows.push(el("article", { className: "panel-card" },
+      el("div", { className: "card-top" },
+        el("button", { className: "link", title: "Open this chat", onclick: () => select(entry.chat) }, el("strong", { textContent: nameOf(item) })),
+        el("small", { textContent: projectName(homeOf(item)) + (entry.count > 1 ? ` · ${entry.count - 1} more after this` : "") })),
       el("pre", { textContent: question.title, tabIndex: 0 }), choices));
   }
-  $("inbox").replaceChildren(...(rows.length ? rows : [el("p", { className: "none", textContent: "No approvals waiting." })]));
+  $("inbox").replaceChildren(panelHead("Approvals", "Agents that need your OK before they go on, from every chat."),
+    ...(rows.length ? rows : [emptyPanel("inbox", "Nothing to approve", "When an agent asks for permission, you can answer it here or in its chat.")]));
 }
 
 let pointsKey = "";
@@ -927,13 +973,19 @@ function drawPoints() {
   if (key === pointsKey) return;
   pointsKey = key;
   const points = [...item.git_points].reverse();
-  $("points").replaceChildren(el("h2", { textContent: "Git checkpoints" }),
-    el("p", { textContent: "Tracked files before each turn. Copy a commit ID to inspect it with git show." }),
-    ...points.map(point => el("article", {},
-      el("strong", { textContent: point.label || point.turn }),
-      el("button", { className: "outline", title: point.oid, textContent: "Copy " + point.oid.slice(0, 10),
-        onclick: () => { send("copy", { data: point.oid }); notice("Checkpoint ID copied."); } }))),
-    ...(!points.length ? [el("p", { className: "none", textContent: "No checkpoints yet. A Git repository with a commit is required." })] : []));
+  $("points").replaceChildren(panelHead("Checkpoints", "Vell keeps the state of your files before each of the last 10 messages."),
+    ...points.map(point => {
+      const name = point.label || point.turn;
+      return el("article", { className: "panel-card" },
+        el("div", {}, el("small", { textContent: "Before" }), el("strong", { textContent: name, title: name })),
+        panelButton("Go back", "undo", () => {
+          const draft = $("input").value.trim();
+          setInput((draft ? draft + "\n\n" : "") + `Bring the tracked files of this project back to Git commit ${point.oid}, the checkpoint from before "${line(name)}". First show me what would change and wait for my OK.`);
+          notice("Send the message and the agent shows what would change first.");
+        }, { title: "Write a request to go back into the message box" }),
+        el("button", { className: "only", title: "Copy commit ID", ariaLabel: "Copy commit ID", onclick: () => { send("copy", { data: point.oid }); notice("Commit ID copied."); } }, svg("copy")));
+    }),
+    ...(!points.length ? [emptyPanel("undo", "No checkpoints yet", "The first one appears with your next message. The project needs to be a Git repository with at least one commit, and new files count once Git knows them.")] : []));
 }
 
 /* The second composer always targets its displayed chat, independent of selection. */
@@ -989,14 +1041,14 @@ function drawSplitLog(streaming = false) {
   const item = model.projects.find(p => idOf(p) === splitKey), log = $("split-log");
   const changed = splitShown !== splitKey;
   if (changed) { splitGroups = []; splitShown = splitKey; }
-  if (!item) { log.textContent = "Open another chat to see both conversations."; return; }
+  if (!item) { log.replaceChildren(emptyPanel("second", "No second chat", "Open another chat and follow both side by side here.")); return; }
   const follow = changed || log.scrollHeight - log.clientHeight - log.scrollTop < 80;
   if (streaming && !changed && updateAnswer(item, splitGroups, log, follow, false)) return;
   const next = groupsOf(item);
   next.forEach((group, i) => drawGroup(group, splitGroups[i], false, item.root, idOf(item)));
   if (changed || !next.length || next.length !== splitGroups.length || next.some((g, i) => g.node !== splitGroups[i]?.node)) {
     log.replaceChildren(...next.map(g => g.node));
-    if (!next.length) log.textContent = "Start a conversation below.";
+    if (!next.length) log.append(emptyPanel("chat", "Nothing here yet", "Write the first message for this chat below."));
   }
   splitGroups = next;
   if (follow) log.scrollTop = log.scrollHeight;

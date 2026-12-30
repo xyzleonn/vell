@@ -1296,5 +1296,5 @@ function drawState() {
     else if (!$("swarm").hidden) drawSwarm();
     else if (!$("review").hidden) syncReviewTrees();
   }
-  $("serve-go").textContent = item.preview_running ? "Stop" : "Run";
+  $("serve-go").textContent = item.preview_running ? "Stop server" : "Start server";
 }

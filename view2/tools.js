@@ -246,7 +246,9 @@ $("skills-hidden").onclick = () => { showHidden = !showHidden; drawSkills(); };
 
 /* Notes to chats */
 $("notes-split").onclick = () => { saveNotes(); act("notesTasks"); };
-function openTaskList(list) {
+let tasksStarted = null;
+function openTaskList(list, started = null) {
+  tasksStarted = started;
   if (!list.length) { notice("Write the tasks as list lines, starting with a dash or a number."); return; }
   let manual = false;
   const isolationHint = () => {
@@ -263,21 +265,46 @@ function openTaskList(list) {
     isolationHint();
     for (const box of $("task-rows").querySelectorAll("input:not(:checked)")) box.disabled = ticked >= 6;
   };
-  $("task-rows").replaceChildren(...list.map(text => el("label", { className: "task" }, el("input", { type: "checkbox", value: text, onchange: count }), el("span", { textContent: text }))));
+  $("task-rows").replaceChildren(...list.map(text => el("label", { className: "task" }, el("input", { type: "checkbox", value: text, checked: Boolean(started) && list.indexOf(text) < 6, onchange: count }), el("span", { textContent: text }))));
   count();
   $("tasklist").showModal();
 }
 $("task-go").onclick = () => {
   const items = [...$("task-rows").querySelectorAll("input:checked")].map(box => box.value);
   $("tasklist").close();
+  tasksStarted?.();
   showPanel("board");
   act("startTasks", { items, isolated: $("task-isolate").checked });
 };
 
 $("board-notes").onclick = () => act("notesTasks");
 $("board-issues").onclick = () => act("issues");
+/* What is typed here belongs to the project it was typed in. */
+let boardHome = "";
+const boardDrafts = new Map();
+const boardSync = () => { $("board-go").disabled = !$("board-text").value.trim(); };
+$("board-text").oninput = () => { boardDrafts.set(boardHome, $("board-text").value); boardSync(); };
+$("board-text").onkeydown = event => {
+  if (event.key !== "Enter" || event.isComposing || !(event.ctrlKey || event.metaKey)) return;
+  event.preventDefault();
+  $("board-new").requestSubmit();
+};
+$("board-new").onsubmit = event => {
+  event.preventDefault();
+  const list = [...new Set($("board-text").value.split("\n").map(text => text.replace(/^\s*(?:[-*]|\d+[.)])\s+(?:\[ \]\s+)?/, "").trim()).filter(Boolean))];
+  const home = boardHome;
+  if (list.length) openTaskList(list.map(text => text.slice(0, 2000)), () => {
+    boardDrafts.delete(home);
+    if (boardHome === home) { $("board-text").value = ""; boardSync(); }
+  });
+};
 function drawBoard() {
   const home = homeOf(chat());
+  if (boardHome !== idOf(home)) {
+    boardHome = idOf(home);
+    $("board-text").value = boardDrafts.get(boardHome) || "";
+    boardSync();
+  }
   const tasks = model.projects.filter(p => p.board_task && homeOf(p) === home);
   const focused = document.activeElement?.dataset.task;
   const rows = tasks.reverse().map(p => {
@@ -285,14 +312,16 @@ function drawBoard() {
     const plan = p.tasks || [], step = plan.find(t => t.status === "in_progress");
     const phase = { finished: "Done", cancelled: "Stopped", failed: "Failed", queued: "Waiting" };
     const status = work?.label || (busy(p) ? "Working" : phase[p.phase] || "Idle");
-    const button = el("button", { type: "button", onclick: () => select(id) },
-      el("strong", { textContent: p.board_task }),
-      el("span", { textContent: [status, agentName(p.provider), plan.length ? plan.filter(t => t.status === "completed").length + "/" + plan.length : "", step?.text].filter(Boolean).join(" · ") }));
-    if (p.root !== home.root) button.append(el("small", { textContent: folder(p.root), title: p.root }));
+    const state = work?.state || (busy(p) ? "working" : { finished: "done", failed: "failed", queued: "waiting" }[p.phase] || "");
+    const button = el("button", { type: "button", className: "panel-card " + state, title: "Open this chat", onclick: () => select(id) },
+      el("div", { className: "card-top" }, el("strong", { textContent: p.board_task }),
+        el("span", { className: "swarm-state" }, svg(statusIcons[state] || "stop"), status)),
+      el("span", { textContent: [agentName(p.provider), plan.length ? `${plan.filter(t => t.status === "completed").length} of ${plan.length} steps` : "", step?.text].filter(Boolean).join(" · ") }));
+    if (p.root !== home.root) button.lastElementChild.append(" · own copy"), button.lastElementChild.title = p.root;
     button.dataset.task = id;
     return button;
   });
-  $("board-list").replaceChildren(...(rows.length ? rows : [say("Start chats from a list in Notes or select open GitHub issues.")]));
+  $("board-list").replaceChildren(...(rows.length ? rows : [emptyPanel("plan", "No tasks yet", "Write a few above, one per line. Each one gets its own chat, and you see here how far it is.")]));
   if (focused) rows.find(row => row.dataset.task === focused)?.focus();
 }
 function boardIssues(page) {

@@ -161,69 +161,89 @@
         </header>
         <div id="diff-files"></div>
         <form id="commit">
-          <input id="commit-text" aria-label="Commit message" placeholder="Commit message" maxlength="200" autocomplete="off">
-          <button type="submit">Commit all</button>
+          <input id="commit-text" aria-label="Commit message" placeholder="Describe these changes" maxlength="200" autocomplete="off">
+          <button type="submit" class="primary">Commit all</button>
         </form>
       </section>
       <section id="term" aria-label="Terminal" hidden></section>
       <section id="browser" aria-label="Browser" hidden>
         <div class="web-tools">
-          <button id="web-mine" data-icon="globe" aria-pressed="true">My tab</button>
-          <button id="web-agent" data-icon="bot" aria-pressed="false">Agent</button>
+          <div class="swarm-teams" role="group" aria-label="Whose page">
+            <button id="web-mine" data-icon="globe" aria-pressed="true">My tab</button>
+            <button id="web-agent" data-icon="bot" aria-pressed="false">Agent</button>
+          </div>
           <button id="web-stop" hidden>Stop</button>
           <span class="gap"></span>
-          <button id="web-pick" data-icon="inspect" title="Click a page element to add it to your message">Point at it</button>
-          <button id="base-shot" data-icon="camera" title="Save this viewport as a baseline">Baseline</button>
-          <button id="compare-shot" data-icon="compare" disabled>Compare</button>
-          <button id="web-marks" data-icon="bookmark" aria-haspopup="menu" aria-expanded="false">Bookmarks</button>
+          <button id="web-serve" data-icon="server" aria-expanded="false" aria-controls="serve" title="Start this project's own server">Server</button>
+          <button id="web-pick" data-icon="inspect" title="Click something on the page to add it to your message">Pick element</button>
+          <button id="base-shot" data-icon="camera" title="Remember how the page looks now, to compare it later">Snapshot</button>
+          <button id="compare-shot" data-icon="compare" title="Show what changed since the snapshot" disabled>Compare</button>
         </div>
-        <form id="address"><button type="button" id="web-back" class="only" aria-label="Back" title="Back"></button><button type="button" id="web-forward" class="only" aria-label="Forward" title="Forward"></button><button type="button" id="web-reload" class="only" aria-label="Reload" title="Reload"></button><input id="url" aria-label="Address" placeholder="Address or search" spellcheck="false" autocomplete="off"><button type="submit" class="outline">Go</button></form>
-        <form id="serve"><input id="serve-command" aria-label="Command that starts the server" placeholder="Start command, e.g. npm run dev" spellcheck="false" autocomplete="off"><button type="submit" class="outline" id="serve-go">Run</button></form>
+        <form id="address"><button type="button" id="web-back" class="only" aria-label="Back" title="Back"></button><button type="button" id="web-forward" class="only" aria-label="Forward" title="Forward"></button><button type="button" id="web-reload" class="only" aria-label="Reload" title="Reload"></button><input id="url" aria-label="Address" placeholder="Address or search" spellcheck="false" autocomplete="off"><button type="button" id="web-marks" class="only" data-icon="bookmark" aria-label="Bookmarks" title="Bookmarks" aria-haspopup="menu" aria-expanded="false"></button></form>
+        <form id="serve"><input id="serve-command" aria-label="Command that starts the server" placeholder="Start command, e.g. npm run dev" spellcheck="false" autocomplete="off"><button type="submit" class="outline" id="serve-go">Start server</button></form>
         <pre id="serve-log" aria-label="Server output"></pre>
-        <div id="frame"><p class="none">Type an address or search for something.</p></div>
+        <div id="frame"></div>
       </section>
       <section id="split-chat" aria-label="Second conversation" hidden>
-        <div class="split-head"><select aria-label="Second chat" id="split-select"></select><button id="swap-chat" data-icon="second">Swap</button></div>
+        <div class="split-head"><select aria-label="Second chat" id="split-select"></select><button id="swap-chat" data-icon="second" title="Put this chat on the left and the other one here">Swap</button></div>
         <div id="split-log" role="log" tabindex="0"></div>
-        <form id="split-form"><textarea id="split-input" aria-label="Message second chat" rows="2" placeholder="Message this chat"></textarea><button class="primary">Send</button></form>
+        <form id="split-form" class="panel-box"><textarea id="split-input" aria-label="Message second chat" rows="1" placeholder="Message this chat"></textarea><div class="panel-row"><span class="gap"></span><button class="primary">Send</button></div></form>
       </section>
       <section id="inbox" aria-label="Pending approvals" hidden></section>
       <section id="timeline" aria-label="Agent timeline" hidden></section>
       <section id="review" aria-label="Review and QA" hidden>
-        <h2>Quality checks</h2>
-        <small id="qa-root"></small>
-        <label for="qa-command">Shell command for this chat</label>
-        <input id="qa-command" maxlength="2000" placeholder="npm test &amp;&amp; npm run lint" spellcheck="false">
-        <label class="check"><input type="checkbox" id="qa-auto"> Run after successful turns this session</label>
-        <div><button id="qa-run" class="outline">Run checks</button> <button id="qa-stop" hidden>Stop</button></div>
-        <span id="qa-status" role="status"></span><pre id="qa-log" tabindex="0"></pre>
-        <h2>Merge center</h2><small id="merge-target"></small>
+        <header class="panel-head"><div><h2>Checks</h2><p>A command that tells you whether the project still works.</p></div></header>
+        <div class="panel-box">
+          <input id="qa-command" aria-label="Check command" maxlength="2000" placeholder="npm test &amp;&amp; npm run lint" spellcheck="false">
+          <div class="panel-row">
+            <label class="check" title="Lasts until Vell is closed"><input type="checkbox" id="qa-auto"> Run after every finished message</label>
+            <span class="gap"></span>
+            <button type="button" id="qa-stop" hidden>Stop</button><button type="button" id="qa-run" class="primary">Run checks</button>
+          </div>
+        </div>
+        <div class="qa-result"><span id="qa-status" role="status"></span><small id="qa-root"></small></div>
+        <pre id="qa-log" tabindex="0"></pre>
+        <header class="panel-head"><div><h2>Merge</h2><p id="merge-target"></p></div></header>
         <div id="merge-list"></div>
       </section>
-      <section id="points" aria-label="Git checkpoints" hidden></section>
-      <section id="board" aria-label="Task board" hidden>
-        <h2>Task board</h2>
-        <div class="row"><button id="board-notes" class="outline">From notes</button><button id="board-issues" class="outline">From GitHub issues</button></div>
+      <section id="points" aria-label="Checkpoints" hidden></section>
+      <section id="board" aria-label="Tasks" hidden>
+        <header class="panel-head"><div><h2>Tasks</h2><p>Write down what to do. Every task gets its own chat.</p></div></header>
+        <form id="board-new" class="panel-box">
+          <textarea id="board-text" aria-label="New tasks, one per line" rows="2" placeholder="Fix the login button&#10;Write tests for the parser" spellcheck="false"></textarea>
+          <div class="panel-row">
+            <button type="button" id="board-notes" data-icon="notes" title="Take the list from this project's notes">From notes</button>
+            <button type="button" id="board-issues" data-icon="issue" title="Take open GitHub issues">From GitHub</button>
+            <span class="gap"></span>
+            <button type="submit" id="board-go" class="primary" disabled>Choose and start</button>
+          </div>
+        </form>
         <div id="board-list"></div>
       </section>
       <section id="swarm" role="tabpanel" aria-label="Swarm" hidden></section>
       <section id="ctx" aria-label="Context" hidden></section>
       <section id="linked-file" hidden>
-        <header class="linked-head">
-          <strong id="linked-path">Select a file link in chat</strong>
+        <header class="linked-head" hidden>
+          <strong id="linked-path"></strong>
           <div id="linked-view" class="view-toggle" role="group" aria-label="Linked file view" hidden>
             <button type="button" data-mode="raw" aria-pressed="false">Raw</button>
             <button type="button" data-mode="preview" aria-pressed="true">Preview</button>
           </div>
           <button type="button" id="linked-copy" class="outline" hidden>Copy path</button>
         </header>
-        <div id="linked-content"><p class="none">Click any file link in chat to preview it here.</p></div>
+        <div id="linked-content"></div>
       </section>
       <section id="notes" aria-label="Notes" hidden>
-        <header><h2>Notes</h2><span id="notes-state" role="status"></span></header>
+        <header class="panel-head">
+          <div><h2>Notes</h2><p>One page for this project. Saved as you type.</p><span id="notes-state" role="status"></span></div>
+          <div class="panel-actions">
+            <button type="button" id="notes-split" data-icon="plan" title="Turn list items into chats">Start as tasks</button>
+            <button type="button" id="notes-use" data-icon="chat" title="Put the notes, or what is selected, into the message box">Use in chat</button>
+          </div>
+        </header>
         <textarea id="notes-text" aria-label="Notes" placeholder="Loose thoughts, plans, links. Saved as you type." spellcheck="false" maxlength="60000"></textarea>
         <div id="notes-reply" hidden><div class="agent"></div><div class="row"><button type="button" id="notes-add" class="primary">Add to notes</button><button type="button" id="notes-drop">Dismiss</button></div></div>
-        <form id="notes-ask"><input id="notes-question" aria-label="Question about the notes" placeholder="Help me plan this" maxlength="2000" autocomplete="off"><button type="submit" id="notes-go">Ask AI</button><button type="button" id="notes-split" title="Turn list items into chats">Tasks</button><button type="button" id="notes-use" title="Put the notes, or what is selected, into the message box">To chat</button></form>
+        <form id="notes-ask" class="panel-box"><input id="notes-question" aria-label="Question about the notes" placeholder="Ask AI about these notes" maxlength="2000" autocomplete="off"><button type="submit" id="notes-go" class="primary">Ask AI</button></form>
       </section>
       </aside>
     </div>
@@ -311,7 +331,7 @@
   </dialog>
   <dialog id="tasklist" class="sheet" closedby="any" aria-labelledby="tasklist-title">
     <header><h2 id="tasklist-title">Start as chats</h2><button type="button" class="only" data-icon="close" data-close aria-label="Close"></button></header>
-    <label class="check"><input id="task-isolate" type="checkbox"> Use a separate Git worktree for each task</label>
+    <label class="check"><input id="task-isolate" type="checkbox"> Give each task its own copy of the project (Git worktree)</label>
     <p class="foot" id="task-location"></p>
     <div id="task-rows" class="rows"></div>
     <div class="row"><button type="button" class="outline" data-close>Cancel</button><button type="button" id="task-go" class="primary">Start</button></div>

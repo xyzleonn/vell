@@ -61,7 +61,8 @@ function drawTimeline() {
   if (timelineKey === nextKey) return;
   timelineKey = nextKey;
   const expanded = new Set([...box.querySelectorAll("details[open]")].map(node => node.dataset.turn));
-  const rows = [el("h2", { textContent: "Agent timeline" })];
+  const known = new Set(box.dataset.chat === key ? [...box.querySelectorAll("[data-turn]")].map(node => node.dataset.turn) : []);
+  const rows = [panelHead("Timeline", "Every message in this chat and what the agent did, newest first.")];
   const tree = branchTree(item);
   if (tree) rows.push(tree);
   else if (item.branched_from) rows.push(el("p", { textContent: "Branched from " + item.branched_from }));
@@ -77,25 +78,29 @@ function drawTimeline() {
     const turn = records.get(id), indices = messages.get(id) || [];
     const review = item.reviews.find(r => r.id === id);
     const title = turn?.title || item.messages[indices[0]]?.text || id;
-    const node = el("details", {}, el("summary", { textContent: line(title) }));
+    const state = turn && { finished: "Done", failed: "Failed", cancelled: "Stopped" }[turn.outcome];
+    const when = turn && new Date(turn.finished * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    const node = el("details", { className: "panel-card" }, el("summary", {}, el("strong", { textContent: line(title), title: line(title) }),
+      ...(turn ? [el("small", { textContent: [state, when].filter(Boolean).join(" · ") })] : [])));
     node.dataset.turn = id;
-    node.open = box.dataset.chat === key ? expanded.has(id) : rows.length < 3;
+    node.open = expanded.has(id) || (id === ids[0] && !known.has(id)); // ids were reversed: the newest one opens by itself
     if (turn) {
-      node.append(el("small", { textContent: [new Date(turn.finished * 1000).toLocaleString(), agentName(turn.provider),
-        turn.model, turn.outcome, turn.seconds + "s", (turn.estimated ? "≈ " : "") + turn.input + " in / " + turn.output + " out"].filter(Boolean).join(" · ") }));
+      node.append(el("small", { textContent: [agentName(turn.provider), turn.model,
+        turn.seconds < 60 ? turn.seconds + "s" : Math.floor(turn.seconds / 60) + "m " + turn.seconds % 60 + "s",
+        (turn.estimated ? "≈ " : "") + turn.input.toLocaleString() + " in / " + turn.output.toLocaleString() + " out tokens"].filter(Boolean).join(" · ") }));
       if (turn.route) node.append(el("p", { textContent: turn.route }));
     }
     for (const at of indices) {
       const m = item.messages[at];
       node.append(el("div", { className: "timeline-event" },
-        el("details", {}, el("summary", { textContent: m.role + " · " + line(m.text) }), el("pre", { textContent: m.text })), branchButton(item, at)));
+        el("details", {}, el("summary", {}, el("b", { textContent: { you: "You", agent: agentName(turn?.provider || item.provider), tool: "Action", thinking: "Thinking" }[m.role] || "Vell" }), line(m.text)), el("pre", { textContent: m.text })), branchButton(item, at)));
     }
     for (const decision of turn?.decisions || []) node.append(el("p", { textContent: "Decision · " + decision }));
     if (review?.files.length) node.append(el("details", {}, el("summary", { textContent: "Changed files · " + review.files.length }),
       el("pre", { textContent: review.files.join("\n") + "\n" + review.diff })));
     rows.push(node);
   }
-  if (!ids.length) rows.push(el("p", { className: "none", textContent: "Send a message to start the timeline." }));
+  if (!ids.length) rows.push(emptyPanel("clock", "Nothing happened yet", "Send a message and each step the agent takes is listed here."));
   box.dataset.chat = key;
   box.replaceChildren(...rows);
 }
@@ -185,7 +190,8 @@ function openPrompts() {
 let baseline = null, pendingShot = null;
 const shotKey = () => JSON.stringify([model.selected, agentPage]);
 function syncComparison() {
-  $("compare-shot").disabled = !!pendingShot || baseline?.key !== shotKey();
+  $("compare-shot").hidden = baseline?.key !== shotKey();
+  $("compare-shot").disabled = !!pendingShot || $("compare-shot").hidden;
   $("base-shot").disabled = !!pendingShot;
 }
 function requestShot(compare) {
@@ -249,7 +255,7 @@ window.viewportReady = async png => {
 const checks = new Map();
 function checkState(item) {
   const key = idOf(item);
-  if (!checks.has(key)) checks.set(key, { command: "", auto: false, output: "", status: "No checks run", running: false });
+  if (!checks.has(key)) checks.set(key, { command: "", auto: false, output: "", status: "", running: false });
   return checks.get(key);
 }
 function runChecks(item) {
@@ -273,6 +279,7 @@ function showCheckResult() {
   if ($("review").hidden || !chat()) return;
   const state = checkState(chat());
   $("qa-status").textContent = state.status;
+  $("qa-status").dataset.state = state.running ? "" : state.status === "Passed" ? "done" : state.status ? "failed" : "";
   $("qa-log").textContent = state.output;
   $("qa-run").disabled = state.running || !state.command.trim();
   $("qa-stop").hidden = !state.running;
@@ -301,24 +308,26 @@ function syncReviewTrees() {
   const nextKey = JSON.stringify([idOf(home), [...trees.values()].map(p => [idOf(p), p.root, nameOf(p)])]);
   if (reviewTreesKey === nextKey) return;
   reviewTreesKey = nextKey;
-  $("merge-target").textContent = "Target checkout · " + home.root;
+  $("merge-target").textContent = `Bring finished work from separate copies back into ${folder(home.root)}.`;
+  $("merge-target").title = home.root;
   $("merge-list").replaceChildren(...Array.from(trees.values(), p => {
     const source = idOf(p);
     const result = el("div", { className: "merge-result" });
     result.dataset.source = source;
-    return el("article", {}, el("strong", { textContent: nameOf(p) }), el("small", { textContent: p.root }),
+    return el("article", { className: "panel-card" }, el("strong", { textContent: nameOf(p), title: p.root }),
       el("button", { className: "outline", textContent: "Review changes", onclick: () => {
         result.textContent = "Checking…";
         send("reviewTree", { chat: idOf(home), source });
       }}), result);
   }));
-  if (!trees.size) $("merge-list").textContent = "No other open worktrees for this project.";
+  if (!trees.size) $("merge-list").replaceChildren(emptyPanel("branch", "No separate copies open", "Chats that work in their own copy of the project show up here when you want to merge them."));
 }
 function openReview() {
   const item = chat(), state = checkState(item);
   $("qa-command").value = state.command;
   $("qa-auto").checked = state.auto;
-  $("qa-root").textContent = item.root;
+  $("qa-root").textContent = "Runs in " + folder(item.root);
+  $("qa-root").title = item.root;
   showCheckResult();
   reviewTreesKey = "";
   syncReviewTrees();
@@ -330,7 +339,7 @@ function showReview(source, review) {
   const home = homeOf(chat());
   result.replaceChildren(el("p", { textContent: review.status }));
   if (review.summary) result.append(el("pre", { textContent: review.summary, tabIndex: 0 }));
-  if (review.ready) result.append(el("button", { className: "primary", textContent: "Fast-forward", onclick: async () => {
+  if (review.ready) result.append(el("button", { className: "primary", textContent: "Merge", onclick: async () => {
     if (await ask({ title: "Merge reviewed commits?", text: home.root + " · " + base.slice(0, 9) + " → " + tip.slice(0, 9), action: "Merge" }))
       send("mergeTree", { chat: idOf(home), source, base, tip });
   }}));
@@ -476,6 +485,7 @@ $("file-save").onclick = () => {
 let linkedFile = null;
 function openLinkedFile(path, line) {
   linkedFile = { key: model.selected, path, line, kind: "", source: null, image: null, mode: "raw" };
+  $("linked-file").querySelector(".linked-head").hidden = false;
   $("linked-path").textContent = $("linked-path").title = path;
   if ($("linked-copy")) {
     $("linked-copy").hidden = false;

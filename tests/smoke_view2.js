@@ -412,10 +412,13 @@ async function smoke() {
   await wait(() => !busy(chat()), "The second turn did not finish");
   press(document.body, "d", { ctrlKey: true });
   await wait(() => $("diff-files").querySelectorAll(".file").length === 3, "Changes did not list three files");
+  check(!$("commit").hidden && !$("diff-files").textContent.includes("@@") && $("diff-files").textContent.includes("Line 1"), "Changes still show raw Git positions");
+  check([...$("diff-files").querySelectorAll(".file-state")].map(n => n.textContent).sort().join() === "Deleted,New", "New and deleted files are not marked");
   check(["added.txt", "main.txt", "removed.txt"].every(name => [...$("diff-files").querySelectorAll(".path")].some(n => n.textContent === name)), "Wrong file names");
   $("commit-text").value = "Keep drafts open";
   $("commit").requestSubmit();
   await wait(() => $("diff-files").textContent.includes("No changes here."), "Commit left changes behind");
+  check($("commit").hidden, "Commit is offered without changes");
   press(document.body, "d", { ctrlKey: true });
   check($("diff").hidden, "Ctrl+D did not close the changes");
   // The list of files was first read before the agent added this one.
@@ -537,6 +540,14 @@ async function smoke() {
   showPanel("board");
   check(!$("board").hidden && $("board-list").textContent.includes("Say hello"), "Missing task board entry");
   check($("board-list").textContent.includes("Done"), "Finished task has no outcome: " + $("board-list").textContent);
+  $("board-text").value = "- [ ] First thing\n2. Second thing\n\nFirst thing";
+  $("board-text").dispatchEvent(new Event("input"));
+  $("board-new").requestSubmit();
+  check($("tasklist").open && [...$("task-rows").querySelectorAll("input")].map(n => n.value + n.checked).join() === "First thingtrue,Second thingtrue" && !$("task-go").disabled, "Typed tasks were read wrong: " + $("task-rows").textContent);
+  $("tasklist").close();
+  check($("board-text").value.includes("Second thing"), "Cancelling lost the typed tasks");
+  $("board-text").value = "";
+  $("board-text").dispatchEvent(new Event("input"));
   $("board-issues").click();
   await wait(() => $("tasklist").open && $("task-rows").textContent.includes("Drafts vanish"), "Missing GitHub tasks");
   $("tasklist").close();
@@ -628,6 +639,13 @@ async function smoke() {
   const activeTab = () => $("ptabs").querySelector('[aria-selected="true"]');
   press(activeTab(), "End");
   check(!$("points").hidden && activeTab().getAttribute("aria-controls") === "points", "End missed the final panel");
+  if (chat().git_points.length) {
+    const before = $("input").value, sent = chat().messages.length;
+    [...$("points").querySelectorAll("article button")].find(b => b.textContent === "Go back").click();
+    check($("input").value.includes(chat().git_points.at(-1).oid) && chat().messages.length === sent, "Going back did not wait in the message box");
+    setInput(before);
+    activeTab().focus();
+  }
   press(activeTab(), "ArrowLeft");
   check(!$("review").hidden, "Panel navigation is out of visual order");
   press(activeTab(), "Home");

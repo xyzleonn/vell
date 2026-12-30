@@ -181,7 +181,7 @@ function drawSwarmLauncher(slot, item, open, cancel) {
     // The first new chat puts the list here. If none comes, the form is ready again.
     setTimeout(() => { if (form.isConnected) { swarmLauncherKey = ""; drawSwarm(); } }, 3000);
   } },
-    el("div", { className: "swarm-box" }, task, el("div", { className: "swarm-row" }, provider, which,
+    el("div", { className: "panel-box" }, task, el("div", { className: "panel-row" }, provider, which,
       ...(cancel ? [el("button", { type: "button", textContent: "Cancel", onclick: () => { swarmLauncherOpen = false; drawSwarm(); } })] : []), start)),
     who,
     el("div", { className: "swarm-teams", role: "group", ariaLabel: "Teams" }, ...teams),
@@ -219,9 +219,9 @@ function drawSwarmList(host, chats, open) {
   if (running.length > 1 || asking) actions.push(button("stop-all", running.length > 1 ? "Stop all" : "Stop", "", () => { for (const row of running) send("stop", { chat: row.key }); }));
   if (over.length) actions.push(button("clear", "Clear ended", "", () => { for (const row of over) send("archiveChat", { key: row.key, data: "1" }); }));
   if (rows.length && !open) actions.push(button("add", "Add agents", "plus", () => { swarmLauncherOpen = true; drawSwarm(); $("swarm-task").focus(); }, "outline"));
-  host.querySelector(".swarm-head-slot").replaceChildren(el("header", { className: "swarm-head" },
+  host.querySelector(".swarm-head-slot").replaceChildren(el("header", { className: "panel-head" },
     el("div", {}, el("h2", { textContent: "Swarm" }), el("p", { role: "status", textContent: intro })),
-    el("div", { className: "swarm-actions" }, ...actions)));
+    el("div", { className: "panel-actions" }, ...actions)));
 
   const list = el("div", { className: "swarm-list", role: "list", ariaLabel: "Agents" }, ...rows.map(row => {
     const state = el("span", { className: "swarm-state" }, svg(statusIcons[row.state] || "stop"), row.label);

@@ -31,6 +31,7 @@ None of the Blood look above applies here. Colors, sizes, menus, dialogs, the us
 - One thin title bar: sidebar button, project / chat, side panel, close. It moves the window.
 - Branch, checkout, what is left of the agent's usage limit and access sit in one quiet row under the message box.
 - Everything that opens beside the conversation is a tab of the one side panel. The browser is a separate view without the script bridge, laid over its slot; it hides whenever a dialog or menu is open.
+- Every tab of that panel is built from the same parts: a line with its name, one plain sentence and its actions (`.panel-head`), a box to write in (`.panel-box`), cards (`.panel-card`) and one empty state (`.panel-empty`). Say what a thing does, not which Git command it runs.
 - Settings is one dialog with its list on the left and one row per choice.
 - The lower end of the sidebar holds Issues, Pull requests, Notes, Skills, Usage and Settings. Everything else stays in the search.
 - What a click opens slides or drops in within 160 ms, and a pressed button dips. Opening only; closing is instant.
