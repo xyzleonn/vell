@@ -792,6 +792,71 @@ document.addEventListener("keydown", event => {
   event.preventDefault();
   run();
 });
+const fontScales = [80, 90, 100, 110, 120, 135, 150];
+function stepFontScale(delta) {
+  const current = Number(model.prefs.font_scale || 100);
+  if (delta === 0) {
+    if (current !== 100) send("uiPrefs", { font_scale: 100 });
+    return;
+  }
+  let index = fontScales.findIndex(v => v >= current);
+  if (index < 0) index = fontScales.length - 1;
+  const next = fontScales[Math.max(0, Math.min(fontScales.length - 1, index + delta))];
+  if (next !== current) send("uiPrefs", { font_scale: next });
+}
+window.vellMenuAction = action => {
+  if (action === "zoomIn") { stepFontScale(1); return; }
+  if (action === "zoomOut") { stepFontScale(-1); return; }
+  if (action === "zoomReset") { stepFontScale(0); return; }
+  const modalOpen = Boolean(document.querySelector("dialog[open]"));
+  if (action === "search") {
+    if ($("found-window").open) $("found-window").close();
+    else if ($("palette").open) $("palette").close();
+    else if (!modalOpen) focusFind();
+    return;
+  }
+  if (modalOpen) return;
+  const item = chat();
+  const home = item ? model.projects.find(p => idOf(p) === (item.parent || idOf(item))) : null;
+  const handlers = {
+    settings: () => openSettings(),
+    newChat: () => newChat(),
+    openFolder: () => send("chooseProject"),
+    openSSH: () => send("sshPicker"),
+    importGithub: () => openGithub(),
+    attachFiles: () => item && $("files")?.click(),
+    exportMarkdown: () => item && act("exportMarkdown"),
+    toggleSide: () => toggleSide(),
+    togglePanel: () => item && $("toggle-panel")?.click(),
+    showDiff: () => item && showDiff(),
+    showTerminal: () => item && showTerminal(),
+    showNotes: () => item && showNotes(),
+    workspaceFiles: () => item && openWorkspaceFiles(),
+    showReview: () => item && showPanel("review"),
+    showInbox: () => item && showPanel("inbox"),
+    showSwarm: () => item && showPanel("swarm"),
+    showTimeline: () => item && showPanel("timeline"),
+    togglePicker: () => item && togglePicker(true),
+    togglePlanMode: () => item && act("planMode", { data: item.plan_mode ? "0" : "1" }),
+    openSplit: () => item && openSplit(),
+    openChapters: () => item && openChapters(),
+    openPrompts: () => item && openPrompts(),
+    openMemory: () => home && openMemory(home),
+    openHandoff: () => item && openHandoff(),
+    dictate: () => item && dictate(),
+    newSession: () => item && !busy(item) && act("newSession"),
+    compact: () => item && !busy(item) && can(item, "compact") && act("compact"),
+    stopAgent: () => item && busy(item) && act("stop"),
+    openIssues: () => item && openIssues(),
+    openPulls: () => openPulls(),
+    openSkills: () => item && openSkills(),
+    openUsage: () => openUsage(),
+    openRecap: () => openRecap(),
+    openWords: () => openWords(),
+    openContext: () => openSettings("context"),
+  };
+  handlers[action]?.();
+};
 const focus = () => send("focus", { data: document.hasFocus() ? "1" : "0" });
 window.addEventListener("focus", focus);
 window.addEventListener("blur", focus);

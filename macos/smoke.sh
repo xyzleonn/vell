@@ -251,6 +251,18 @@ if (document.querySelector("#ptabs")) setTimeout(async () => {
   input.value = "2000";
   input.dispatchEvent(new Event("input"));
   check("custom counts omit logged surcharge", $("costs").querySelector(".u-result dd")?.textContent === "$0.004");
+
+  window.vellMenuAction("search");
+  check("menu search opens search", $("found-window").open);
+  window.vellMenuAction("search");
+  check("menu search closes search", !$("found-window").open);
+  window.vellMenuAction("showNotes");
+  check("menu notes opens side panel", !$("rpanel").hidden && !$("notes").hidden);
+  window.vellMenuAction("togglePanel");
+  check("menu togglePanel closes side panel", $("rpanel").hidden);
+  window.vellMenuAction("openSkills");
+  check("menu skills opens dialog", $("skills").open);
+  $("skills").close();
   checksDone = true;
 
   // The fixture has no repository, so this commit fails.
@@ -286,6 +298,8 @@ res=subprocess.run([exe,sys.argv[3],root/'fixture'],timeout=15,check=True,stdout
     env=dict(env,BLOOD_WORKSPACE_SMOKE_QUIT='1'))
 print(res.stdout)
 assert b'QUIT_OK' in res.stdout
+if sys.argv[3]=='view2':
+    assert b'MENU_OK' in res.stdout
 # A state folder that cannot be written. Without a message the app would just not open.
 locked=root/'locked'
 locked.mkdir(mode=0o500)

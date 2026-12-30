@@ -8,7 +8,7 @@ static NSString *stringOf(const char *s, size_t n) {
     return [[NSString alloc] initWithBytes:s length:n encoding:NSUTF8StringEncoding];
 }
 
-@interface BloodDesktop : NSObject <NSWindowDelegate, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessageHandler, WKUIDelegate>
+@interface BloodDesktop : NSObject <NSWindowDelegate, NSApplicationDelegate, NSMenuItemValidation, WKNavigationDelegate, WKScriptMessageHandler, WKUIDelegate>
 @end
 static BloodDesktop *desktop;
 #include "browser.inc"
@@ -48,15 +48,17 @@ static void update_header(void) {
 }
 
 @implementation BloodDesktop
-- (void)activateControl:(NSString *)control {
-    if (shell.loading || window.attachedSheet) return;
-    NSString *script = [NSString stringWithFormat:
-        @"if (!document.querySelector('dialog[open]')) document.getElementById('%@')?.click()", control];
+- (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if (item.action == @selector(menuAction:))
+        return shell && !shell.loading && !window.attachedSheet;
+    return YES;
+}
+- (void)menuAction:(NSMenuItem *)sender {
+    NSString *action = [sender.representedObject isKindOfClass:NSString.class] ? sender.representedObject : nil;
+    if (!action.length || !shell || shell.loading || window.attachedSheet) return;
+    NSString *script = [NSString stringWithFormat:@"window.vellMenuAction?.('%@')", action];
     [shell evaluateJavaScript:script completionHandler:nil];
 }
-- (void)newChat:(id)sender { [self activateControl:@"new-chat"]; }
-- (void)openFolder:(id)sender { [self activateControl:@"open-folder"]; }
-- (void)openSettings:(id)sender { [self activateControl:@"open-settings"]; }
 - (void)windowDidEnterFullScreen:(NSNotification *)note { update_header(); }
 - (void)windowDidExitFullScreen:(NSNotification *)note { update_header(); }
 - (BOOL)windowShouldClose:(NSWindow *)sender { close_workspace(); return NO; }
@@ -147,11 +149,116 @@ static void update_header(void) {
 }
 @end
 
-static void menu(NSString *name, NSArray *items) {
+static NSMenu *addMenu(NSString *name) {
     NSMenu *sub = [[NSMenu alloc] initWithTitle:name];
     [NSApp.mainMenu addItemWithTitle:name action:NULL keyEquivalent:@""].submenu = sub;
-    for (NSArray *item in items)
-        [sub addItemWithTitle:item[0] action:NSSelectorFromString(item[1]) keyEquivalent:item[2]];
+    return sub;
+}
+static NSMenuItem *addItem(NSMenu *sub, NSString *title, SEL action, NSString *key, NSEventModifierFlags mask, id target, id object) {
+    NSMenuItem *item = [sub addItemWithTitle:title action:action keyEquivalent:key];
+    if (mask) item.keyEquivalentModifierMask = mask;
+    if (target) item.target = target;
+    if (object) item.representedObject = object;
+    return item;
+}
+static NSMenuItem *addAction(NSMenu *sub, NSString *title, NSString *actionId, NSString *key, NSEventModifierFlags mask) {
+    return addItem(sub, title, @selector(menuAction:), key, mask, desktop, actionId);
+}
+static void setupMenus(BOOL view2, NSString *name) {
+    const NSEventModifierFlags cmd = NSEventModifierFlagCommand;
+    const NSEventModifierFlags cmdShift = NSEventModifierFlagCommand | NSEventModifierFlagShift;
+    const NSEventModifierFlags cmdOpt = NSEventModifierFlagCommand | NSEventModifierFlagOption;
+    const NSEventModifierFlags cmdCtrl = NSEventModifierFlagCommand | NSEventModifierFlagControl;
+    NSApp.mainMenu = [NSMenu new];
+
+    NSMenu *appMenu = addMenu(name);
+    addItem(appMenu, [@"About " stringByAppendingString:name], @selector(orderFrontStandardAboutPanel:), @"", 0, NSApp, nil);
+    [appMenu addItem:[NSMenuItem separatorItem]];
+    if (view2) {
+        addAction(appMenu, @"Settings…", @"settings", @",", cmd);
+        [appMenu addItem:[NSMenuItem separatorItem]];
+    }
+    addItem(appMenu, [@"Hide " stringByAppendingString:name], @selector(hide:), @"h", cmd, NSApp, nil);
+    addItem(appMenu, @"Hide Others", @selector(hideOtherApplications:), @"h", cmdOpt, NSApp, nil);
+    addItem(appMenu, @"Show All", @selector(unhideAllApplications:), @"", 0, NSApp, nil);
+    [appMenu addItem:[NSMenuItem separatorItem]];
+    addItem(appMenu, [@"Quit " stringByAppendingString:name], @selector(terminate:), @"q", cmd, NSApp, nil);
+
+    if (view2) {
+        NSMenu *fileMenu = addMenu(@"File");
+        addAction(fileMenu, @"New Chat", @"newChat", @"n", cmd);
+        addAction(fileMenu, @"Open Folder…", @"openFolder", @"o", cmd);
+        addAction(fileMenu, @"Open SSH Workspace…", @"openSSH", @"", 0);
+        addAction(fileMenu, @"Import from GitHub…", @"importGithub", @"", 0);
+        [fileMenu addItem:[NSMenuItem separatorItem]];
+        addAction(fileMenu, @"Attach Files…", @"attachFiles", @"", 0);
+        addAction(fileMenu, @"Copy Conversation as Markdown", @"exportMarkdown", @"", 0);
+    }
+
+    NSMenu *editMenu = addMenu(@"Edit");
+    addItem(editMenu, @"Undo", @selector(undo:), @"z", cmd, nil, nil);
+    addItem(editMenu, @"Redo", @selector(redo:), @"z", cmdShift, nil, nil);
+    [editMenu addItem:[NSMenuItem separatorItem]];
+    addItem(editMenu, @"Cut", @selector(cut:), @"x", cmd, nil, nil);
+    addItem(editMenu, @"Copy", @selector(copy:), @"c", cmd, nil, nil);
+    addItem(editMenu, @"Paste", @selector(paste:), @"v", cmd, nil, nil);
+    addItem(editMenu, @"Select All", @selector(selectAll:), @"a", cmd, nil, nil);
+    if (view2) {
+        [editMenu addItem:[NSMenuItem separatorItem]];
+        addAction(editMenu, @"Search…", @"search", @"p", cmd);
+    }
+
+    if (view2) {
+        NSMenu *viewMenu = addMenu(@"View");
+        addAction(viewMenu, @"Toggle Sidebar", @"toggleSide", @"b", cmd);
+        addAction(viewMenu, @"Toggle Side Panel", @"togglePanel", @"b", cmdShift);
+        [viewMenu addItem:[NSMenuItem separatorItem]];
+        addAction(viewMenu, @"Show Changes", @"showDiff", @"d", cmd);
+        addAction(viewMenu, @"Terminal", @"showTerminal", @"", 0);
+        addAction(viewMenu, @"Notes", @"showNotes", @"j", cmd);
+        addAction(viewMenu, @"Workspace Files", @"workspaceFiles", @"", 0);
+        addAction(viewMenu, @"Checks and Merge", @"showReview", @"", 0);
+        addAction(viewMenu, @"Approvals Inbox", @"showInbox", @"", 0);
+        addAction(viewMenu, @"Swarm", @"showSwarm", @"", 0);
+        addAction(viewMenu, @"Agent Timeline", @"showTimeline", @"", 0);
+        [viewMenu addItem:[NSMenuItem separatorItem]];
+        addAction(viewMenu, @"Actual Size", @"zoomReset", @"0", cmd);
+        addAction(viewMenu, @"Zoom In", @"zoomIn", @"+", cmd);
+        addAction(viewMenu, @"Zoom Out", @"zoomOut", @"-", cmd);
+        [viewMenu addItem:[NSMenuItem separatorItem]];
+        addItem(viewMenu, @"Enter Full Screen", @selector(toggleFullScreen:), @"f", cmdCtrl, nil, nil);
+
+        NSMenu *chatMenu = addMenu(@"Chat");
+        addAction(chatMenu, @"Change Agent or Model…", @"togglePicker", @"", 0);
+        addAction(chatMenu, @"Toggle Plan Mode", @"togglePlanMode", @"", 0);
+        addAction(chatMenu, @"Split Conversations", @"openSplit", @"", 0);
+        addAction(chatMenu, @"Chat Chapters", @"openChapters", @"", 0);
+        addAction(chatMenu, @"Prompt Templates…", @"openPrompts", @"", 0);
+        addAction(chatMenu, @"Project Memory…", @"openMemory", @"", 0);
+        addAction(chatMenu, @"Hand Off to Another Agent…", @"openHandoff", @"", 0);
+        [chatMenu addItem:[NSMenuItem separatorItem]];
+        addAction(chatMenu, @"Dictate", @"dictate", @"", 0);
+        addAction(chatMenu, @"Start Over with Empty Context", @"newSession", @"", 0);
+        addAction(chatMenu, @"Compact Context", @"compact", @"", 0);
+        addAction(chatMenu, @"Stop Agent", @"stopAgent", @"", 0);
+
+        NSMenu *goMenu = addMenu(@"Go");
+        addAction(goMenu, @"Issues on GitHub", @"openIssues", @"i", cmd);
+        addAction(goMenu, @"Pull Requests on GitHub", @"openPulls", @"", 0);
+        addAction(goMenu, @"Skills", @"openSkills", @"k", cmd);
+        addAction(goMenu, @"Usage & Limits", @"openUsage", @"u", cmd);
+        addAction(goMenu, @"While You Were Away", @"openRecap", @"r", cmd);
+        addAction(goMenu, @"Dictionary", @"openWords", @"", 0);
+        addAction(goMenu, @"Project Context Files", @"openContext", @"", 0);
+    }
+
+    NSMenu *winMenu = addMenu(@"Window");
+    addItem(winMenu, @"Close", @selector(performClose:), @"w", cmd, nil, nil);
+    addItem(winMenu, @"Minimize", @selector(performMiniaturize:), @"m", cmd, nil, nil);
+    addItem(winMenu, @"Zoom", @selector(performZoom:), @"", 0, nil, nil);
+    [winMenu addItem:[NSMenuItem separatorItem]];
+    addItem(winMenu, @"Bring All to Front", @selector(arrangeInFront:), @"", 0, nil, nil);
+    NSApp.windowsMenu = winMenu;
 }
 
 int32_t bw_init(const char *directory, size_t length) {
@@ -166,22 +273,9 @@ int32_t bw_init(const char *directory, size_t length) {
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
         desktop = [BloodDesktop new];
         NSApp.delegate = desktop;
-        NSApp.mainMenu = [NSMenu new];
         BOOL view2 = [[NSBundle.mainBundle objectForInfoDictionaryKey:@"BloodlineView"] isEqual:@"view2"];
         NSString *name = view2 ? @"Vell" : @"Bloodline";
-        menu(name, @[@[[@"Hide " stringByAppendingString:name],@"hide:",@"h"],
-                     @[[@"Quit " stringByAppendingString:name],@"terminate:",@"q"]]);
-        if (view2) {
-            NSMenu *appMenu = NSApp.mainMenu.itemArray.firstObject.submenu;
-            [appMenu insertItemWithTitle:@"Settings…" action:@selector(openSettings:) keyEquivalent:@"," atIndex:0].target = desktop;
-            [appMenu insertItem:[NSMenuItem separatorItem] atIndex:1];
-            menu(@"File", @[@[@"New Chat",@"newChat:",@"n"], @[@"Open Folder…",@"openFolder:",@"o"]]);
-            for (NSMenuItem *item in [NSApp.mainMenu itemWithTitle:@"File"].submenu.itemArray)
-                item.target = desktop;
-        }
-        menu(@"Edit", @[@[@"Undo",@"undo:",@"z"], @[@"Redo",@"redo:",@"Z"], @[@"Cut",@"cut:",@"x"],
-            @[@"Copy",@"copy:",@"c"], @[@"Paste",@"paste:",@"v"], @[@"Select All",@"selectAll:",@"a"]]);
-        menu(@"Window", @[@[@"Close",@"performClose:",@"w"], @[@"Minimize",@"performMiniaturize:",@"m"]]);
+        setupMenus(view2, name);
         [NSApp finishLaunching];
         [NSAppleEventManager.sharedAppleEventManager setEventHandler:desktop andSelector:@selector(quitEvent:reply:)
             forEventClass:kCoreEventClass andEventID:kAEQuitApplication];
