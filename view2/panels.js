@@ -863,6 +863,9 @@ window.addEventListener("blur", focus);
 
 /* Messages from the engine. Kinds this view has no use for are ignored. */
 $("remote-enable").onchange = e => send("remote", {on:e.target.checked});
+$("remote-copy-addr").onclick = () => { send("copy", { data: $("remote-addr").textContent }); notice("Local address copied."); };
+$("remote-copy-pw").onclick = () => { send("copy", { data: $("remote-password").textContent }); notice("Password copied."); };
+$("remote-copy-cmd").onclick = () => { send("copy", { data: $("remote-tailscale-cmd").textContent }); notice("Command copied."); };
 $("settings").addEventListener("close", () => { $("remote-secret").open = false; });
 let remoteText = "";
 window.receive = message => {
@@ -872,10 +875,13 @@ window.receive = message => {
     case "swarmTemplates": receiveSwarmTemplates(message.key, data()); break;
     case "remote": {
       const status = data();
+      const port = status.port || 8787;
       $("remote-enable").checked = status.on;
       $("remote-info").hidden = !status.on;
       $("remote-secret").open = false;
       $("remote-password").textContent = status.password;
+      $("remote-addr").textContent = `http://127.0.0.1:${port}`;
+      $("remote-tailscale-cmd").textContent = `tailscale serve --bg http://127.0.0.1:${port}`;
       if (status.error) notice(status.error);
       break;
     }

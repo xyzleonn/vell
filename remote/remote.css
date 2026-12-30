@@ -98,7 +98,10 @@
 html, body {
   margin: 0;
   padding: 0;
-  height: var(--app-h);
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
@@ -147,10 +150,15 @@ button:focus-visible, textarea:focus-visible, input:focus-visible, summary:focus
 
 /* App Shell */
 .shell {
+  position: fixed;
+  top: var(--vv-top, 0px);
+  left: 0;
+  right: 0;
+  height: var(--app-h);
   display: flex;
-  height: 100%;
   width: 100%;
   overflow: hidden;
+  background: var(--bg);
 }
 
 .sidebar {

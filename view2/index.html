@@ -408,10 +408,25 @@
     <div id="settings-body">
       <header><h3 id="page-name"></h3><button type="button" id="settings-close" class="only" data-icon="close" aria-label="Close settings" title="Close settings"></button></header>
       <div class="page" data-page="general" role="tabpanel" hidden><label class="setting"><span><b>Pick the model for me</b><small>Chooses model and effort from your first message.</small></span><input type="checkbox" id="s-auto_route"></label><label class="setting"><span><b>Prefer lower cost</b><small>With automatic routing, favor smaller models or lower effort within the selected provider. Low quota also triggers this choice.</small></span><input type="checkbox" id="s-economical"></label>
-        <label class="setting"><span><b>Remote control</b><small>Allow signed-in devices to read chats, send prompts and approve actions. Use a private HTTPS tunnel for other devices.</small></span><input type="checkbox" id="remote-enable"></label>
-        <div id="remote-info" hidden>
-          <p>Local address <code>http://127.0.0.1:8787</code></p>
-          <details id="remote-secret"><summary>Show password</summary><code id="remote-password"></code></details>
+        <label class="setting"><span><b>Remote control</b><small>Control Vell from your phone or another browser — read chats, send prompts, and approve actions.</small></span><input type="checkbox" id="remote-enable"></label>
+        <div id="remote-info" class="remote-card" hidden>
+          <div class="remote-row">
+            <span class="remote-label"><span class="remote-dot" aria-hidden="true"></span>Local address</span>
+            <span class="remote-value"><code id="remote-addr">http://127.0.0.1:8787</code><button type="button" class="outline" id="remote-copy-addr">Copy</button></span>
+          </div>
+          <div class="remote-row">
+            <details id="remote-secret"><summary>Show password</summary><div class="remote-secret-box"><code id="remote-password"></code><button type="button" class="outline" id="remote-copy-pw">Copy</button></div></details>
+          </div>
+          <div class="remote-guide">
+            <p class="remote-guide-title">Connect from your phone</p>
+            <ol class="remote-steps">
+              <li>Install <b>Tailscale</b> on this computer and your phone so your connection stays private.</li>
+              <li>Run this once in Terminal to get a private HTTPS link:
+                <div class="remote-cmd"><code id="remote-tailscale-cmd">tailscale serve --bg http://127.0.0.1:8787</code><button type="button" class="outline" id="remote-copy-cmd">Copy</button></div>
+              </li>
+              <li>Open the <code>https://…ts.net</code> link in Safari on your phone, enter the password above, and tap <b>Share → Add to Home Screen</b>.</li>
+            </ol>
+          </div>
         </div>
         <label class="setting"><span><b>Notifications</b><small>Show approvals, failures and completed turns. Desktop alerts appear in the background.</small></span><input type="checkbox" id="s-notify"></label><label class="setting"><span><b>Notification sound</b><small>Play the system message sound with alerts.</small></span><input type="checkbox" id="s-notification_sound"></label>
         <label class="setting"><span><b>Terminal scrollback</b><small>Lines kept in each terminal. Lowering this drops older output.</small></span><select id="s-terminal_history" aria-label="Terminal scrollback"><option value="1000">1,000 lines</option><option value="4000">4,000 lines</option><option value="10000">10,000 lines</option><option value="20000">20,000 lines</option></select></label>

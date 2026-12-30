@@ -75,15 +75,31 @@
     btn.addEventListener("click", () => $(btn.dataset.close)?.close());
   }
 
-  /* iOS virtual keyboard viewport sync */
+  /* iOS virtual keyboard viewport sync (locks shell to visualViewport even when iOS scrolls on focus) */
   function syncViewportHeight() {
     const vv = window.visualViewport;
     if (!vv) return;
     document.documentElement.style.setProperty("--app-h", `${Math.round(vv.height)}px`);
+    document.documentElement.style.setProperty("--vv-top", `${Math.round(vv.offsetTop)}px`);
     document.documentElement.toggleAttribute("data-keyboard", window.innerHeight - vv.height > 100);
+    if (window.scrollY !== 0) window.scrollTo(0, 0);
     if (stuck) $("log").scrollTop = $("log").scrollHeight;
   }
-  window.visualViewport?.addEventListener("resize", syncViewportHeight);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", syncViewportHeight);
+    window.visualViewport.addEventListener("scroll", syncViewportHeight);
+    syncViewportHeight();
+  }
+  $("input").addEventListener("focus", () => {
+    setTimeout(syncViewportHeight, 60);
+    setTimeout(syncViewportHeight, 300);
+  });
+  $("input").addEventListener("blur", () => {
+    setTimeout(() => {
+      window.scrollTo(0, 0);
+      syncViewportHeight();
+    }, 60);
+  });
 
   /* Theme & Preferences */
   const systemLight = matchMedia("(prefers-color-scheme: light)");
