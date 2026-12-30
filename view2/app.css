@@ -77,7 +77,7 @@ button.primary.danger:hover:not(:disabled) { background: #b91c1c; }
 button.outline { padding: 0 var(--s6); border: var(--frame-width) solid var(--strong); }
 input:not([type="checkbox"]) { height: 2rem; padding: 0 var(--s5); border: var(--frame-width) solid var(--line); border-radius: var(--radius); background: var(--hover); min-width: 0; }
 input:not([type="checkbox"]):hover { border-color: var(--strong); }
-svg.line { flex: none; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+svg.line { flex: none; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
 
 /* Dropdowns and menus */
 .select { display: inline-flex; align-items: center; justify-content: space-between; gap: var(--s4); min-width: 0; border: var(--frame-width) solid var(--line); background: var(--hover); color: var(--text); font-size: .9375rem; }
@@ -144,11 +144,15 @@ kbd { font: .8125rem var(--font); color: var(--faint); }
 .project-toggle small, .project-toggle > svg.line { color: var(--muted); }
 .project .only { opacity: 0; }
 #chats .project:not(:hover, :focus-within) .only:not([aria-pressed="true"]) { width: 0; overflow: hidden; }
-.chat.nested .pick {
-  --guide: linear-gradient(var(--line), var(--line));
-  background: var(--guide) 1rem 0 / 1px 100% no-repeat, var(--guide) 1rem 50% / var(--s6) 1px no-repeat;
+.chat.nested .pick { position: relative; --guide: color-mix(in srgb, var(--faint) 52%, var(--side)); }
+.chat.nested .pick::before, .chat.nested:has(+ .nested) .pick::after {
+  content: ""; position: absolute; left: 1rem; top: 0; pointer-events: none;
 }
-.chat.nested:not(:has(+ .nested)) .pick { background-size: 1px 50%, var(--s6) 1px; }
+.chat.nested .pick::before {
+  width: var(--s6); height: 50%; border: solid var(--guide); border-width: 0 0 2px 2px;
+  border-bottom-left-radius: var(--s5);
+}
+.chat.nested:has(+ .nested) .pick::after { width: 2px; height: 100%; background: var(--guide); border-radius: 1px; }
 .project button svg { width: .875rem; height: .875rem; }
 [data-tint="red"] { --tint: var(--red); } [data-tint="orange"] { --tint: #f59562; } [data-tint="yellow"] { --tint: var(--yellow); } [data-tint="green"] { --tint: var(--green); }
 [data-tint="cyan"] { --tint: var(--cyan); } [data-tint="blue"] { --tint: var(--accent); } [data-tint="violet"], [data-tint="purple"] { --tint: var(--violet); } [data-tint="pink"] { --tint: #f472b6; }

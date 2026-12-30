@@ -655,7 +655,7 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
         }
         "startTasks" => start_tasks(mut app, index, request)
         "limitCheck" => {
-            check_limits(mut app, index)
+            check_limits(mut app, index, data == "soon")
             return
         }
         "commands" => {

@@ -177,6 +177,10 @@ priv struct UsageGauge {
 priv fn usage_gauge(account: UsageAccount) -> UsageGauge {
     let .Some(at) = tightest(account) else { return UsageGauge {} }
     let left = account.limits[at].left
+    // Which window it is, without the model group Antigravity puts in front.
+    let label = account.limits[at].label
+    let window = label.clone()
+    for part in label.split(" · ") { window = part.clone() }
     let detail = ""
     for limit in account.limits {
         if !detail.is_empty() { detail.push("\n") }
@@ -187,7 +191,7 @@ priv fn usage_gauge(account: UsageAccount) -> UsageGauge {
     UsageGauge {
         left: left,
         level: if left <= 10 { "full" } else if left <= 25 { "high" } else { "" },
-        text: "$left% left",
+        text: "$window $left% left",
         detail: move detail
     }
 }
@@ -197,25 +201,40 @@ priv fn emit_gauge(account: UsageAccount) needs { Desktop } {
     emit("gauge", account.agent, std.json.encode(usage_gauge(account)))
 }
 
-priv fn check_limits(mut app: App, index: u64) needs { Desktop, std.sys.Env, std.sys.Fs } {
-    let due = app.now >= app.guard_at + 600
-    if due { app.guard_at = app.now }
-    request_codex_quota(mut app, due)
-    if app.saved.projects[index].provider == "claude" { request_claude_quota(mut app) }
-    if app.saved.projects[index].provider == "antigravity" { request_antigravity_quota(mut app, app.now >= app.agy_read_at + 60) }
-    let home = std.sys.Env.var("HOME").unwrap_or("")
-    let claude = claude_account(read_log_text(std.path.join(home, ".claude.json")), app.now)
-    claude.agent = "claude"
-    let codex = usage_account(app.codex_usage, app.now)
-    codex.agent = "codex"
+/// A switch of agent or a finished turn wants the current numbers; other looks may be a minute old.
+priv fn limit_due(now: u64, read_at: u64, soon: bool) -> bool { now >= read_at + if soon { 15 } else { 60 } }
+
+priv fn check_limits(mut app: App, index: u64, soon: bool) needs { Desktop, std.sys.Env, std.sys.Fs } {
     let provider = app.saved.projects[index].provider.clone()
+    // The other chats only need Codex to know whether it has room to switch to.
+    let codex_due = if provider == "codex" { limit_due(app.now, app.codex_read_at, soon) } else { app.now >= app.codex_read_at + 600 }
+    request_codex_quota(mut app, codex_due)
+    if provider == "claude" { request_claude_quota(mut app, soon) }
+    if provider == "antigravity" {
+        let due = limit_due(app.now, app.agy_read_at, soon)
+        request_antigravity_quota(mut app, due)
+    }
     // A running check answers by itself; until then the last reading stays.
-    if provider == "claude" { emit_gauge(claude) }
-    else if provider == "codex" && !app.codex_usage_pending { emit_gauge(codex) }
+    if provider == "claude" { emit_gauge(claude_limits(app)) }
+    else if provider == "codex" && !app.codex_usage_pending { emit_gauge(usage_account(app.codex_usage, app.now)) }
     else if provider == "antigravity" && !app.agy_usage_pending { emit_gauge(model_limits(antigravity_account(app), active_model_label(app.saved.projects[index]))) }
-    let warning = if provider == "claude" { limit_warning(claude, codex) }
-        else if provider == "codex" { limit_warning(codex, claude) }
-        else { LimitWarning {} }
+    emit_limit(app, index)
+}
+
+priv fn claude_limits(app: App) -> UsageAccount needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME").unwrap_or("")
+    claude_account(read_log_text(std.path.join(home, ".claude.json")), app.now)
+}
+
+/// The warning above the message box when the chat's agent is nearly out.
+priv fn emit_limit(app: App, index: u64) needs { Desktop, std.sys.Env, std.sys.Fs } {
+    let provider = app.saved.projects[index].provider.clone()
+    let warning = LimitWarning {}
+    if provider == "claude" || provider == "codex" {
+        let claude = claude_limits(app)
+        let codex = usage_account(app.codex_usage, app.now)
+        warning = if provider == "claude" { limit_warning(claude, codex) } else { limit_warning(codex, claude) }
+    }
     emit("limit", chat_id(app.saved.projects[index]), std.json.encode(warning))
 }
 

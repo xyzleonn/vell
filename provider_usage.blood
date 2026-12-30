@@ -87,18 +87,19 @@ priv fn antigravity_quota_event(mut app: App, op: str, data: str) needs {
 
 /// Claude Code only rewrites the limits in ~/.claude.json when asked. `/usage` is answered
 /// by the CLI itself, so this costs no tokens; the flags keep hooks, MCP servers and a saved session out of it.
-priv fn request_claude_quota(mut app: App) needs { Desktop } {
-    if app.claude_usage_pending || app.now < app.claude_read_at + 60 { return }
+priv fn request_claude_quota(mut app: App, soon: bool) needs { Desktop } {
+    if app.claude_usage_pending || !limit_due(app.now, app.claude_read_at, soon) { return }
     app.claude_read_at = app.now
     app.claude_usage_pending = spawn("usage:claude", app.state_root, "log", ["timeout", "20s", "claude", "-p", "/usage", "--no-session-persistence", "--strict-mcp-config", "--setting-sources="])
+    // An open input makes the CLI wait three seconds for a prompt.
+    if app.claude_usage_pending { Desktop.end_input(std.bytes.of_str("usage:claude")) }
 }
 
 priv fn claude_quota_event(mut app: App, op: str) needs { Desktop, std.sys.Env, std.sys.Fs } {
     if op != "childExit" { return }
     app.claude_usage_pending = false
-    let home = std.sys.Env.var("HOME").unwrap_or("")
-    let account = claude_account(read_log_text(std.path.join(home, ".claude.json")), app.now)
-    emit_gauge(account)
+    emit_gauge(claude_limits(app))
+    if selected(app) is .Some(index) { emit_limit(app, index) }
     emit_usage(mut app)
 }
 
@@ -122,6 +123,7 @@ priv fn parse_codex_account_quota(result: std.json.Cursor) -> ProviderLiveUsage 
 priv fn request_codex_quota(mut app: App, refresh: bool) needs { Desktop } {
     if app.codex_usage_pending || (app.codex_usage_checked && !refresh) { return }
     app.codex_usage_checked = true
+    app.codex_read_at = app.now
     app.codex_usage_pending = spawn("usage:codex", app.state_root, "lines", ["timeout", "15s", "codex", "app-server"])
     if app.codex_usage_pending {
         rpc("usage:codex", 1, "initialize", "{\"clientInfo\":{\"name\":\"bloodline-usage\",\"version\":\"1\"}}")
@@ -148,6 +150,7 @@ priv fn codex_quota_event(mut app: App, op: str, data: str) needs { Desktop, std
     } else if op == "childExit" {
         app.codex_usage_pending = false
         emit_gauge(usage_account(app.codex_usage, app.now))
+        if selected(app) is .Some(index) { emit_limit(app, index) }
         if app.cached_live_usage_loaded {
             emit("analytics", app.saved.selected, std.json.encode(compute_full_analytics(mut app, false)))
         }

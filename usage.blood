@@ -519,7 +519,7 @@ priv fn open_usage(mut app: App, days: u64, refresh: bool) needs { Desktop, std.
         app.usage_failed = false
         request_codex_quota(mut app, true)
         request_antigravity_quota(mut app, true)
-        request_claude_quota(mut app)
+        request_claude_quota(mut app, true)
         let home = std.sys.Env.var("HOME").unwrap_or("")
         app.usage_pending = spawn("usage:tokens", app.state_root, "lines", ["/proc/self/exe", "--usage", home])
         app.usage_failed = !app.usage_pending

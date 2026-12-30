@@ -506,6 +506,13 @@ test "Antigravity gauge shows the limits of the chat's model group" {
     assert usage_gauge(model_limits(account, "claude-sonnet-5-5")).left == 100
     assert usage_gauge(model_limits(account, "gemini-4-neon-high")).left == 1
     assert usage_gauge(model_limits(account, "")).left == 1
+    assert usage_gauge(account).text == "Weekly 1% left"
+}
+
+test "a switch or a finished turn reads the limits again soon, idle focus waits" {
+    assert limit_due(1000, 0, false)
+    assert !limit_due(1000, 990, true) && limit_due(1000, 985, true)
+    assert !limit_due(1000, 985, false) && limit_due(1000, 940, false)
 }
 
 test "Claude cached usage utilization parser extracts 5h and 7d percentages" {
@@ -1501,7 +1508,7 @@ test "the usage gauge shows the tightest limit and explains all of them" {
     account.limits.push(UsageLimit { label: "Weekly", left: 25 })
     account.note = "as of 5m ago"
     let gauge = usage_gauge(account)
-    assert gauge.left == 25 && gauge.level == "high" && gauge.text == "25% left"
+    assert gauge.left == 25 && gauge.level == "high" && gauge.text == "Weekly 25% left"
     assert gauge.detail == "5-hour: 62% left, resets in 2h\nWeekly: 25% left\nas of 5m ago"
     account.limits[1].left = 10
     assert usage_gauge(account).level == "full"

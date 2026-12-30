@@ -50,9 +50,14 @@ def codex():
         if method == "initialize":
             result(request, userAgent="fixture")
         elif method == "account/rateLimits/read":
+            # Where a test asks for it, every reading finds one percent more used, so a new one shows.
+            count, used = Path.home() / "codex_readings", 0
+            if count.exists():
+                used = int(count.read_text())
+                count.write_text(str(used + 1))
             result(request, rateLimits={
                 "limitId": "codex", "planType": "plus",
-                "primary": {"usedPercent": 0, "windowDurationMins": 300},
+                "primary": {"usedPercent": used, "windowDurationMins": 300},
                 "secondary": {"usedPercent": 96, "windowDurationMins": 10080, "resetsAt": 1},
             })
         elif method == "model/list":

@@ -573,6 +573,16 @@ async function smoke() {
   if (reading) gauges.set(agent, reading); else gauges.delete(agent);
   drawGauge(chat());
 
+  // Another agent brings its own reading, and coming back reads the limits again
+  const used = () => 100 - (gauges.get("codex")?.left ?? 100);
+  check(chat().provider === "codex" && /^5-hour \d+% left$/.test($("gauge-text").textContent), "The gauge does not name its window: " + $("gauge-text").textContent);
+  act("provider", { data: "claude" });
+  await wait(() => chat().provider === "claude" && $("gauge").hidden, "Claude Code wears the Codex limit");
+  await new Promise(done => setTimeout(done, 15500));
+  const before = used();
+  act("provider", { data: "codex" });
+  await wait(() => chat().provider === "codex" && !$("gauge").hidden && used() > before && $("gauge-text").textContent === `5-hour ${100 - used()}% left`, "Switching agents kept the old limit: " + $("gauge-text").textContent);
+
   // Sidebar: folding it away is remembered, search opens independently
   $("toggle-side").click();
   await wait(() => model.prefs.sidebar_collapsed && !$("side").offsetWidth, "The sidebar did not fold away");

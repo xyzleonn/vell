@@ -685,8 +685,10 @@ const dismissed = new Set();
 function checkLimits(force) {
   if (!chat() || (!force && performance.now() - limitAsked < 60000)) return;
   limitAsked = performance.now();
-  act("limitCheck");
+  act("limitCheck", { data: force ? "soon" : "" });
 }
+/* A long turn spends the limit while nobody touches the box. */
+setInterval(() => { if (!document.hidden && chat() && busy(chat())) checkLimits(); }, 120000);
 function drawLimit(warning) {
   // Without the countdown, which changes on its own.
   const about = warning.text?.split(", it ")[0];
@@ -1115,8 +1117,11 @@ dropdown($("access"), { up: true, end: true });
 /* What is left of the agent's usage limit, worded in extras.blood. Kept by agent, so another chat shows it at once. */
 const gauges = new Map();
 let gaugeAgent = "";
+/* Antigravity meters its model groups apart, so there another model means another reading. */
+const gaugeKey = item => item.provider === "antigravity" ? `antigravity ${item.model || item.active_model}` : item.provider;
 function drawGauge(item) {
-  if (gaugeAgent !== item.provider) { gaugeAgent = item.provider; checkLimits(true); }
+  const key = gaugeKey(item);
+  if (gaugeAgent !== key) { gaugeAgent = key; checkLimits(true); }
   const gauge = gauges.get(item.provider);
   $("gauge").hidden = !(gauge?.left >= 0);
   if ($("gauge").hidden) return;
@@ -1265,7 +1270,7 @@ function drawState() {
     commands = [];
     act("commands");
     $("limit").hidden = true;
-    gaugeAgent = item.provider;
+    gaugeAgent = gaugeKey(item);
     checkLimits(true);
   }
   $("title").textContent = nameOf(item);

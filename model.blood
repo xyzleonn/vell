@@ -472,6 +472,7 @@ priv struct App {
     codex_usage: ProviderLiveUsage = ProviderLiveUsage { provider: "codex" }
     codex_usage_checked: bool = false
     codex_usage_pending: bool = false
+    codex_read_at: u64 = 0
     agy_usage: Vec<ProviderQuota> = []
     agy_usage_log: str = ""
     agy_usage_checked: bool = false
@@ -510,7 +511,6 @@ priv struct App {
     issue_run: u64 = 0
     pull_buffer: str = ""
     pull_run: u64 = 0
-    guard_at: u64 = 0
     skill_lists: Vec<SkillList> = []
     skill_probe_root: str = ""
     cached_files_root: str = ""

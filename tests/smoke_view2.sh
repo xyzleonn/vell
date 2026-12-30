@@ -43,6 +43,7 @@ for program in paplay pw-play notify-send; do
     printf '#!/bin/sh\necho "$0 $*" >> "$HOME/alerts"\n' > "$scratch/bin/$program"
     chmod +x "$scratch/bin/$program"
 done
+echo 0 > "$HOME/codex_readings"
 # A microphone and a speech model that exist only here. The engine looks in ~/.local/bin before /usr/bin.
 mkdir -p "$HOME/.local/bin" "$HOME/.local/share/whisper"
 printf '#!/bin/sh\nfor last; do :; done\necho RIFF > "$last"\nexec sleep 60\n' > "$HOME/.local/bin/pw-record"
