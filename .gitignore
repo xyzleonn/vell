@@ -1,5 +1,6 @@
 build/
 .blood/
+xcuserdata/
 .bctx/
 *.o
 *.log
