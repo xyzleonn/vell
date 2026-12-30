@@ -1,14 +1,16 @@
 "use strict";
-/* Swarm coordination panel for View2: launches real Vell chats with provider & model selection and opens them on click. */
+/* The Swarm tab: say what to do, pick who does it, start. Every agent is a real chat and opens on click. */
 
 const swarmCatalogs = new Map();
-let swarmFilter = "all";
-let swarmGoalDraft = "";
+/* What was typed and picked but not started, by project. */
+const swarmDrafts = new Map();
 let swarmOwnerKey = "";
 let swarmProvider = "";
 let swarmModel = "";
 let swarmLauncherOpen = false;
 let swarmLauncherKey = "";
+let swarmRosterKey = "";
+const swarmIcons = { feature: "rocket", polish: "fast", audit: "shield" };
 
 function swarmOwner(item) {
   return item ? (item.parent || idOf(item)) : "";
@@ -20,26 +22,31 @@ function swarmChatsFor(item) {
   return (model.projects || []).filter(p => !p.chat_archived && swarmOwner(p) === owner && p.category === "Swarm");
 }
 
-function swarmChatStatus(p) {
-  if (p.waiting) return "waiting";
-  if (p.running) return "running";
-  if (p.phase === "failed" || p.status === "failed") return "failed";
-  return "done";
+/* In the order the list shows them: what needs you comes first. */
+const swarmStates = { input: "Needs your OK", failed: "Failed", working: "Working", waiting: "Waiting", stopped: "Stopped", done: "Finished" };
+function swarmState(p) {
+  if (p.running) return p.waiting ? "input" : "working";
+  if (p.queued?.length) return "waiting";
+  if (p.phase === "failed") return "failed";
+  return p.phase === "cancelled" ? "stopped" : "done";
 }
 
-function swarmStatusLabel(status) {
-  return { running: "Working", waiting: "Needs approval", done: "Ready", failed: "Failed" }[status] || "Ready";
-}
-
-function swarmLastSummary(p) {
-  const msgs = p.messages || [];
-  for (let i = msgs.length - 1; i >= 0; i--) {
-    if (msgs[i].role === "agent" && msgs[i].text?.trim()) {
-      const line = msgs[i].text.trim().split("\n").find(l => l.trim() && !l.trim().startsWith("```"));
-      if (line) return line.replace(/^#+\s*/, "").slice(0, 110);
-    }
+function swarmLine(p, state) {
+  if (state === "input") return "Open the chat to allow or refuse the next step.";
+  const messages = p.messages || [];
+  const last = messages[messages.length - 1];
+  if (state === "working" && last?.role === "tool") return doing(last) + "…";
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role !== "agent") continue;
+    const line = (messages[i].text || "").split("\n").find(l => l.trim() && !l.trim().startsWith("```"));
+    if (line) return line.trim().replace(/^(#+|[-*]|\d+\.)\s+/, "").replace(/\*\*|`/g, "").slice(0, 160);
   }
-  return p.waiting ? "Waiting for your approval in chat" : p.running ? "Working…" : "Click to open chat";
+  return state === "working" ? "Getting started…" : "Open the chat to see more.";
+}
+
+function swarmDraft() {
+  if (!swarmDrafts.has(swarmOwnerKey)) swarmDrafts.set(swarmOwnerKey, { task: "", picked: null, role: "", prompt: "" });
+  return swarmDrafts.get(swarmOwnerKey);
 }
 
 function syncSwarmOwner(item) {
@@ -79,274 +86,158 @@ function swarmModelRows(provider) {
 }
 
 function drawSwarm() {
-  const host = $("swarm");
-  const item = chat();
+  const host = $("swarm"), item = chat();
   if (!host || !item || $("rpanel").hidden || host.hidden) return;
-
-  const existingGoal = $("swarm-goal");
-  if (existingGoal) swarmGoalDraft = existingGoal.value;
-
   syncSwarmOwner(item);
-
-  const chats = swarmChatsFor(item);
-  const catalog = swarmCatalogs.get(idOf(item)) || { squads: [], templates: [] };
-  const running = chats.filter(p => p.running && !p.waiting).length;
-  const waiting = chats.filter(p => p.waiting).length;
-  const done = chats.length - running - waiting;
-  const clearable = chats.filter(p => !p.running);
-  // Never show an empty black panel: always keep launcher visible when no swarm chats exist.
-  const showLauncher = chats.length === 0 || swarmLauncherOpen;
-
   if (!host.querySelector(".swarm-launch-slot")) {
-    host.replaceChildren(
-      el("div", { className: "swarm-head-slot" }),
-      el("div", { className: "swarm-launch-slot" }),
-      el("div", { className: "swarm-roster-slot" })
-    );
+    host.replaceChildren(...["head", "launch", "roster"].map(name => el("div", { className: `swarm-${name}-slot` })));
+    swarmLauncherKey = swarmRosterKey = "";
+  }
+  const chats = swarmChatsFor(item).map(p => ({ p, state: swarmState(p) }));
+  // Without agents the panel is the form to start some.
+  const open = !chats.length || swarmLauncherOpen;
+  drawSwarmList(host, chats, open);
+  drawSwarmLauncher(host.querySelector(".swarm-launch-slot"), item, open, chats.length > 0);
+}
+
+function drawSwarmLauncher(slot, item, open, cancel) {
+  if (!open) {
+    if (slot.firstChild) slot.replaceChildren();
     swarmLauncherKey = "";
-  }
-  const headSlot = host.querySelector(".swarm-head-slot");
-  const launchSlot = host.querySelector(".swarm-launch-slot");
-  const rosterSlot = host.querySelector(".swarm-roster-slot");
-
-  // Header
-  const pills = el("div", { className: "swarm-pills" });
-  if (running) pills.append(el("span", { className: "swarm-pill" }, el("span", { className: "swarm-dot running" }), `${running} active`));
-  if (waiting) pills.append(el("span", { className: "swarm-pill" }, el("span", { className: "swarm-dot waiting" }), `${waiting} waiting`));
-  if (done || (!running && !waiting)) pills.append(el("span", { className: "swarm-pill" }, el("span", { className: "swarm-dot done" }), `${done} ready`));
-
-  const headActions = el("div", { className: "swarm-head-actions" });
-  if (clearable.length) {
-    headActions.append(el("button", {
-      type: "button",
-      className: "outline",
-      textContent: "Clear",
-      title: "Archive finished swarm chats",
-      onclick: () => {
-        for (const p of clearable) send("archiveChat", { key: idOf(p), data: "1" });
-      }
-    }));
-  }
-  if (chats.length > 0) {
-    const toggleBtn = el("button", {
-      type: "button",
-      className: showLauncher ? "outline" : "primary",
-      textContent: showLauncher ? "Done" : "+ Launch",
-      onclick: () => { swarmLauncherOpen = !swarmLauncherOpen; drawSwarm(); }
-    });
-    toggleBtn.setAttribute("aria-expanded", String(showLauncher));
-    headActions.append(toggleBtn);
-  }
-
-  headSlot.replaceChildren(el("header", { className: "swarm-head" },
-    el("div", { className: "swarm-head-row" }, el("h2", { textContent: "Swarm" }), pills),
-    headActions
-  ));
-
-  // Launcher with Vell menu-backed Provider & Model pickers (no native selects).
-  // Rebuilt only when its inputs change so typing and open menus survive state updates.
-  const modelRows = swarmModelRows(swarmProvider);
-  const nextLauncherKey = showLauncher ? JSON.stringify([
-    swarmOwnerKey, swarmProvider, swarmModel,
-    modelRows.length,
-    (model.bindings || []).map(b => b.id),
-    (catalog.squads || []).map(s => s.id),
-    (catalog.templates || []).map(t => t.id)
-  ]) : "";
-  if (!showLauncher) {
-    if (swarmLauncherKey) {
-      launchSlot.replaceChildren();
-      swarmLauncherKey = "";
-    }
-  } else if (nextLauncherKey !== swarmLauncherKey) {
-    swarmLauncherKey = nextLauncherKey;
-    const providerEntries = [...Object.entries(agents), ...(model.bindings || []).map(b => ["api:" + b.id, b.label])];
-    const providerLabel = providerEntries.find(([id]) => id === swarmProvider)?.[1] || agentName(swarmProvider);
-    const providerBtn = el("button", {
-      id: "swarm-provider",
-      type: "button",
-      className: "select",
-      ariaLabel: "Swarm provider",
-      onclick: event => menu(event.currentTarget, providerEntries.map(([id, label]) => ({
-        label,
-        on: id === swarmProvider,
-        run: () => {
-          swarmProvider = id;
-          swarmModel = "";
-          if (!catalogs.has(swarmProvider)) send("listModels", { data: swarmProvider });
-          drawSwarm();
-        }
-      })), { role: "listbox", name: "Swarm provider" })
-    }, el("span", { className: "label", textContent: providerLabel }), svg("down"));
-    providerBtn.setAttribute("aria-haspopup", "listbox");
-    providerBtn.setAttribute("aria-expanded", "false");
-
-    const modelLabel = modelRows.find(([id]) => id === swarmModel)?.[1] || swarmModel || "Default model";
-    const modelBtn = el("button", {
-      id: "swarm-model",
-      type: "button",
-      className: "select",
-      ariaLabel: "Swarm model",
-      onclick: event => menu(event.currentTarget, modelRows.map(([id, label]) => ({
-        label,
-        on: id === swarmModel,
-        run: () => { swarmModel = id; drawSwarm(); }
-      })), { role: "listbox", name: "Swarm model" })
-    }, el("span", { className: "label", textContent: modelLabel }), svg("down"));
-    modelBtn.setAttribute("aria-haspopup", "listbox");
-    modelBtn.setAttribute("aria-expanded", "false");
-
-    const pickerRow = el("div", { className: "swarm-pickers" },
-      el("div", { className: "swarm-field" }, el("small", { textContent: "Provider" }), providerBtn),
-      el("div", { className: "swarm-field" }, el("small", { textContent: "Model" }), modelBtn)
-    );
-
-    const goalInput = el("input", {
-      id: "swarm-goal",
-      type: "text",
-      value: swarmGoalDraft,
-      placeholder: "Shared goal for the swarm (optional)",
-      ariaLabel: "Shared goal for the swarm",
-      maxLength: 2000,
-      oninput: e => { swarmGoalDraft = e.target.value; }
-    });
-
-    const launchPayload = extra => {
-      act("swarmLaunch", {
-        chats: true,
-        provider: swarmProvider,
-        model: swarmModel,
-        task: goalInput.value.trim(),
-        ...extra
-      });
-      swarmGoalDraft = "";
-      swarmLauncherOpen = false;
-    };
-
-    const squadsGrid = el("div", { className: "swarm-squads" });
-    for (const sq of catalog.squads || []) {
-      squadsGrid.append(el("button", {
-        type: "button",
-        className: "swarm-squad",
-        onclick: () => launchPayload({ squad: sq.id })
-      },
-        el("div", { className: "swarm-squad-top" },
-          el("strong", { textContent: sq.label }),
-          el("span", { className: "swarm-count", textContent: `${(sq.template_ids || []).length} chats` })
-        ),
-        el("span", { className: "swarm-squad-desc", textContent: sq.desc || "" })
-      ));
-    }
-
-    const rolesRow = el("div", { className: "swarm-roles" });
-    for (const tpl of catalog.templates || []) {
-      rolesRow.append(el("button", {
-        type: "button",
-        className: "swarm-role-btn",
-        title: tpl.summary || tpl.role,
-        onclick: () => launchPayload({ template: tpl.id })
-      }, el("span", { textContent: tpl.role })));
-    }
-
-    const customRole = el("input", { type: "text", placeholder: "Role (e.g. Docs Reviewer)", ariaLabel: "Custom agent role", maxLength: 80 });
-    const customPrompt = el("textarea", { rows: 2, placeholder: "Instructions for this swarm chat…", ariaLabel: "Custom agent prompt", maxLength: 4000 });
-    const customForm = el("form", {
-      className: "swarm-custom-form",
-      onsubmit: e => {
-        e.preventDefault();
-        const prompt = customPrompt.value.trim() || goalInput.value.trim();
-        if (!prompt) { notice("Enter a prompt or goal first."); return; }
-        launchPayload({ role: customRole.value.trim() || "Specialist", prompt });
-        customRole.value = "";
-        customPrompt.value = "";
-      }
-    },
-      customRole,
-      customPrompt,
-      el("div", { className: "swarm-custom-foot" }, el("button", { type: "submit", className: "primary", textContent: "Start chat" }))
-    );
-
-    const launcher = el("div", { className: "swarm-launch" },
-      pickerRow,
-      goalInput,
-      catalog.squads?.length ? el("div", { className: "swarm-group" }, el("small", { textContent: "Squads" }), squadsGrid) : "",
-      catalog.templates?.length ? el("details", { className: "swarm-custom" },
-        el("summary", { textContent: `Single role (${catalog.templates.length})` }),
-        rolesRow
-      ) : "",
-      el("details", { className: "swarm-custom" },
-        el("summary", { textContent: "Custom chat" }),
-        customForm
-      )
-    );
-    launchSlot.replaceChildren(launcher);
-  }
-
-  // Active Swarm chats list — clicking opens the real Vell chat!
-  if (!chats.length) {
-    rosterSlot.replaceChildren();
     return;
   }
-  const filters = el("div", { className: "swarm-filters", role: "group", ariaLabel: "Filter swarm chats" },
-    ...[
-      ["all", `All (${chats.length})`],
-      ["running", `Active (${running + waiting})`],
-      ["done", `Ready (${done})`]
-    ].map(([key, label]) => {
-      const btn = el("button", {
-        type: "button",
-        className: "swarm-filter",
-        textContent: label,
-        onclick: () => { swarmFilter = key; drawSwarm(); }
-      });
-      btn.setAttribute("aria-pressed", String(swarmFilter === key));
-      return btn;
-    })
-  );
+  const catalog = swarmCatalogs.get(idOf(item)) || { squads: [], templates: [] };
+  const modelRows = swarmModelRows(swarmProvider);
+  // Built again only when its choices change, so typing and open menus survive state updates.
+  const key = JSON.stringify([swarmOwnerKey, swarmProvider, swarmModel, cancel, modelRows, (model.bindings || []).map(b => [b.id, b.label]), catalog.squads.map(s => s.id), catalog.templates.map(t => t.id)]);
+  if (key === swarmLauncherKey) return;
+  swarmLauncherKey = key;
+  const focused = slot.contains(document.activeElement) ? document.activeElement.id : "";
+  const unfolded = slot.querySelector(".swarm-own")?.open;
 
-  const visible = [...chats].reverse().filter(p => {
-    if (swarmFilter === "all") return true;
-    const active = p.running || p.waiting;
-    return swarmFilter === "running" ? active : !active;
+  const draft = swarmDraft();
+  if (!draft.picked && catalog.squads.length) draft.picked = new Set(catalog.squads[0].template_ids);
+  const picked = draft.picked || new Set();
+  const count = () => picked.size + (draft.prompt.trim() ? 1 : 0);
+
+  const picker = (id, name, label, rows, on, run) => {
+    const button = el("button", { id, type: "button", className: "select", ariaLabel: `${name}: ${label}`,
+      onclick: () => menu(button, rows.map(([value, text]) => ({ label: text, on: value === on, run: () => { run(value); drawSwarm(); } })), { role: "listbox", name }) },
+      el("span", { className: "label", textContent: label }), svg("down"));
+    button.setAttribute("aria-haspopup", "listbox");
+    button.setAttribute("aria-expanded", "false");
+    return button;
+  };
+  const providers = [...Object.entries(agents), ...(model.bindings || []).map(b => ["api:" + b.id, b.label])];
+  const provider = picker("swarm-provider", "Agent", agentName(swarmProvider), providers, swarmProvider, id => {
+    swarmProvider = id;
+    swarmModel = "";
+    if (!catalogs.has(id)) send("listModels", { data: id });
   });
+  const which = picker("swarm-model", "Model", modelRows.find(([id]) => id === swarmModel)?.[1] || swarmModel, modelRows, swarmModel, id => { swarmModel = id; });
 
-  const roster = el("div", { className: "swarm-roster", role: "list", ariaLabel: "Swarm chats" });
-  if (!visible.length) {
-    roster.append(el("p", { className: "swarm-empty", textContent: "No swarm chats in this filter." }));
-  } else {
-    for (const p of visible) {
-      const key = idOf(p);
-      const status = swarmChatStatus(p);
-      const meta = [agentName(p.provider), p.model || p.active_model].filter(Boolean).join(" · ");
-      const openBtn = el("button", {
-        type: "button",
-        className: "swarm-card-main",
-        title: `Open ${nameOf(p)} chat`,
-        onclick: () => select(key)
-      },
-        el("div", { className: "swarm-card-top" },
-          el("span", { className: "swarm-card-name" },
-            el("span", { className: `swarm-dot ${status}` }),
-            el("span", { className: "swarm-card-label", textContent: nameOf(p) })
-          ),
-          el("span", { className: "swarm-card-meta", textContent: meta || swarmStatusLabel(status) })
-        ),
-        el("span", { className: "swarm-card-line", textContent: swarmLastSummary(p) })
-      );
+  const task = el("textarea", { id: "swarm-task", rows: 3, value: draft.task, maxLength: 2000, placeholder: "For example: add a dark mode switch to the settings page",
+    oninput: () => { draft.task = task.value; } });
+  const teams = catalog.squads.map(squad => {
+    const card = el("button", { type: "button", className: "swarm-team", onclick: () => { picked.clear(); squad.template_ids.forEach(id => picked.add(id)); paint(); } },
+      svg(swarmIcons[squad.id] || "branch"),
+      el("span", {}, el("strong", { textContent: squad.label }), el("small", { textContent: squad.desc })));
+    card.dataset.squad = squad.id;
+    return card;
+  });
+  const roles = catalog.templates.map(role => {
+    const box = el("input", { type: "checkbox", value: role.id, onchange: () => { if (box.checked) picked.add(role.id); else picked.delete(role.id); paint(); } });
+    return el("label", { className: "swarm-role" }, el("span", {}, el("strong", { textContent: role.role }), el("small", { textContent: role.summary })), box);
+  });
+  const ownRole = el("input", { id: "swarm-own-role", type: "text", value: draft.role, maxLength: 60, placeholder: "Name, for example Translator", ariaLabel: "Name of your own agent", oninput: () => { draft.role = ownRole.value; } });
+  const ownPrompt = el("textarea", { id: "swarm-own-prompt", rows: 2, value: draft.prompt, maxLength: 4000, placeholder: "What should it do?", ariaLabel: "Instructions for your own agent", oninput: () => { draft.prompt = ownPrompt.value; paint(); } });
 
-      const rowActions = el("div", { className: "swarm-card-actions" },
-        p.running
-          ? el("button", { type: "button", className: "outline danger", textContent: "Stop", title: "Stop this agent", onclick: () => send("stop", { key }) })
-          : el("button", { type: "button", className: "only", textContent: "×", ariaLabel: `Archive ${nameOf(p)}`, title: "Archive chat", onclick: () => send("archiveChat", { key, data: "1" }) })
-      );
-
-      const row = el("div", {
-        className: "swarm-card-row" + (key === model.selected ? " current" : ""),
-        role: "listitem"
-      }, openBtn, rowActions);
-      roster.append(row);
+  const start = el("button", { id: "swarm-start", type: "submit", className: "primary" });
+  const who = el("p", { className: "swarm-note" });
+  const paint = () => {
+    for (const card of teams) {
+      const ids = catalog.squads.find(s => s.id === card.dataset.squad).template_ids;
+      card.setAttribute("aria-pressed", String(ids.length === picked.size && ids.every(id => picked.has(id))));
     }
-  }
+    for (const row of roles) row.lastChild.checked = picked.has(row.lastChild.value);
+    const n = count(), names = catalog.templates.filter(t => picked.has(t.id)).map(t => t.role);
+    if (draft.prompt.trim()) names.push(draft.role.trim() || "Your own agent");
+    start.disabled = !n;
+    start.textContent = n ? `Start ${n} agent${n > 1 ? "s" : ""}` : "Start";
+    who.textContent = n ? `${names.join(", ")}. ${n > 1 ? "Each one" : "It"} gets its own chat, works in this project's folder and uses your ${agentName(swarmProvider)} limit.` : "Pick at least one agent.";
+  };
+  const form = el("form", { className: "swarm-launch", onsubmit: event => {
+    event.preventDefault();
+    if (start.disabled || !count()) return;
+    start.disabled = true;
+    const goal = draft.task.trim(), base = { chats: true, provider: swarmProvider, model: swarmModel };
+    for (const { id } of catalog.templates) if (picked.has(id)) act("swarmLaunch", { ...base, template: id, task: goal });
+    if (draft.prompt.trim()) act("swarmLaunch", { ...base, role: draft.role.trim() || "Own agent", prompt: draft.prompt.trim() + (goal ? `\n\nTask focus: ${goal}` : "") });
+    swarmDrafts.delete(swarmOwnerKey);
+    swarmLauncherOpen = false;
+    // The first new chat puts the list here. If none comes, the form is ready again.
+    setTimeout(() => { if (form.isConnected) { swarmLauncherKey = ""; drawSwarm(); } }, 3000);
+  } },
+    el("section", {}, el("label", { htmlFor: "swarm-task", textContent: "What should they do?" }), task),
+    el("section", {}, el("h3", { textContent: "Who should work on it?" }),
+      el("div", { className: "swarm-teams", role: "group", ariaLabel: "Teams" }, ...teams),
+      el("details", { className: "swarm-own", open: Boolean(unfolded || draft.prompt) }, el("summary", { textContent: "Choose the agents yourself" }),
+        el("div", { className: "swarm-role-list" }, ...roles),
+        el("div", { className: "swarm-extra" }, el("strong", { textContent: "Add your own agent" }), ownRole, ownPrompt))),
+    el("section", {}, el("h3", { textContent: "Which AI should they use?" }), el("div", { className: "swarm-pickers" }, provider, which)),
+    el("footer", {}, who, ...(cancel ? [el("button", { type: "button", textContent: "Cancel", onclick: () => { swarmLauncherOpen = false; drawSwarm(); } })] : []), start));
+  form.onkeydown = event => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); form.requestSubmit(); } };
+  paint();
+  slot.replaceChildren(form);
+  if (focused) $(focused)?.focus();
+}
 
-  rosterSlot.replaceChildren(filters, roster);
+function drawSwarmList(host, chats, open) {
+  const order = Object.keys(swarmStates);
+  const rows = chats.map(({ p, state }) => ({ key: idOf(p), name: nameOf(p), state, line: swarmLine(p, state),
+    label: p.phase === "stopping" && p.running ? "Stopping" : swarmStates[state],
+    agent: [agentName(p.provider), p.model || p.active_model].filter(Boolean).join(" · ") }))
+    .sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
+  // An unchanged list keeps its nodes, and with them the focus and the pointer.
+  const key = JSON.stringify([swarmOwnerKey, model.selected, open, rows]);
+  if (key === swarmRosterKey) return;
+  swarmRosterKey = key;
+  const held = host.contains(document.activeElement) ? document.activeElement.dataset.swarm : "";
+  const has = (...states) => rows.filter(row => states.includes(row.state));
+  const running = has("input", "working"), over = has("done", "failed", "stopped"), asking = has("input").length, failed = has("failed").length;
+
+  const button = (name, text, icon, run, className = "") => {
+    const node = el("button", { type: "button", className, onclick: run }, icon ? svg(icon) : "", text);
+    node.dataset.swarm = name;
+    return node;
+  };
+  const intro = rows.length
+    ? [`${has("done").length} of ${rows.length} finished`, asking && `${asking} need${asking > 1 ? "" : "s"} your OK`, failed && `${failed} failed`].filter(Boolean).join(" · ")
+    : "Let several agents work on one task at the same time.";
+  const actions = [];
+  if (running.length > 1 || asking) actions.push(button("stop-all", running.length > 1 ? "Stop all" : "Stop", "", () => { for (const row of running) send("stop", { chat: row.key }); }));
+  if (over.length) actions.push(button("clear", "Clear ended", "", () => { for (const row of over) send("archiveChat", { key: row.key, data: "1" }); }));
+  if (rows.length && !open) actions.push(button("add", "Add agents", "plus", () => { swarmLauncherOpen = true; drawSwarm(); $("swarm-task").focus(); }, "outline"));
+  host.querySelector(".swarm-head-slot").replaceChildren(el("header", { className: "swarm-head" },
+    el("div", {}, el("h2", { textContent: "Swarm" }), el("p", { role: "status", textContent: intro })),
+    el("div", { className: "swarm-actions" }, ...actions)));
+
+  const list = el("div", { className: "swarm-list", role: "list", ariaLabel: "Agents" }, ...rows.map(row => {
+    const state = el("span", { className: "swarm-state" }, svg(statusIcons[row.state] || "stop"), row.label);
+    if (row.state === "working") { const time = el("span", { className: "time", ariaHidden: "true", textContent: elapsed(works.get(row.key)) }); time.dataset.timer = row.key; state.append(time); }
+    const main = button("open " + row.key, "", "", () => select(row.key), "swarm-main");
+    main.title = `Open the chat of ${row.name}`;
+    main.replaceChildren(el("span", { className: "swarm-top" }, el("strong", { textContent: row.name }), state),
+      el("span", { className: "swarm-line", textContent: row.line }), el("small", { textContent: row.agent }));
+    const act = row.state === "input" ? button("side " + row.key, "Review", "", () => select(row.key), "primary")
+      : row.state === "working" ? button("side " + row.key, "Stop", "", () => send("stop", { chat: row.key }), "outline")
+      : button("side " + row.key, "", "close", () => send("archiveChat", { key: row.key, data: "1" }), "only");
+    if (act.className === "only") act.title = act.ariaLabel = `Archive ${row.name}`;
+    else act.ariaLabel = `${act.textContent} ${row.name}`;
+    const card = el("div", { className: `swarm-card ${row.state}`, role: "listitem" }, main, act);
+    if (row.key === model.selected) card.setAttribute("aria-current", "true");
+    return card;
+  }));
+  host.querySelector(".swarm-roster-slot").replaceChildren(...(rows.length ? [list] : []));
+  if (held) [...host.querySelectorAll("[data-swarm]")].find(node => node.dataset.swarm === held)?.focus();
 }

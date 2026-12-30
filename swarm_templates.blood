@@ -38,7 +38,7 @@ priv fn swarm_template_catalog(project_root: str) -> SwarmCatalog needs { std.sy
             role: "Coordinator",
             provider: "claude",
             skills: ["blood-coding"],
-            summary: "Splits the goal into parallel slices, assigns roles, tracks blockers, and synthesizes results.",
+            summary: "Plans the work and splits it into clear steps.",
             prompt: "Act as Coordinator. Break the current task into independent, minimal-diff slices with clear ownership and invariants. Identify which specialist roles should run in parallel, track blockers, and produce a concise execution plan."
         },
         SwarmTemplate {
@@ -46,7 +46,7 @@ priv fn swarm_template_catalog(project_root: str) -> SwarmCatalog needs { std.sy
             role: "UI Designer",
             provider: "claude",
             skills: ["blood-ui-accessibility"],
-            summary: "Sharpens visual hierarchy, negative space, WAI-ARIA labels, keyboard focus, and cohesive 0px-radius styling.",
+            summary: "Improves how it looks and how easy it is to use.",
             prompt: "Act as UI Designer. Review and improve the interface using a cohesive design language, crisp typographic hierarchy, negative space, high contrast, WAI-ARIA accessibility, and zero heavy blur filters. Keep changes minimal and CSP-safe."
         },
         SwarmTemplate {
@@ -54,7 +54,7 @@ priv fn swarm_template_catalog(project_root: str) -> SwarmCatalog needs { std.sy
             role: "Quality Check",
             provider: "codex",
             skills: ["blood-coding", "blood-ui-accessibility"],
-            summary: "Runs blood check, lint, unit tests, build, and smoke checks; hunts edge cases and regressions.",
+            summary: "Runs the tests and looks for bugs.",
             prompt: "Act as Quality Check. Run blood check, blood lint, unit tests, build, and smoke tests. Inspect recent diffs for edge cases, regressions, and broken accessibility states. Return actionable, file-linked findings."
         },
         SwarmTemplate {
@@ -62,7 +62,7 @@ priv fn swarm_template_catalog(project_root: str) -> SwarmCatalog needs { std.sy
             role: "Code Reducer",
             provider: "codex",
             skills: ["blood-coding"],
-            summary: "Cuts dead code, duplication, and over-engineering while keeping behavior identical and diff minimal.",
+            summary: "Removes code nobody needs, without changing what it does.",
             prompt: "Act as Code Reducer. Audit the active codebase for dead code, duplicated helpers, unnecessary abstractions, and bloated functions. Propose or apply minimal diffs that preserve all behavior and keep blood lint at 0 findings."
         },
         SwarmTemplate {
@@ -70,7 +70,7 @@ priv fn swarm_template_catalog(project_root: str) -> SwarmCatalog needs { std.sy
             role: "Performance",
             provider: "codex",
             skills: ["blood-coding", "blood-ui-accessibility"],
-            summary: "Targets hot paths, zero-allocation loops, cold start, lazy tabs, frame budget, and incremental IPC.",
+            summary: "Finds what makes it slow and how to speed it up.",
             prompt: "Act as Performance Engineer. Profile hot paths in Blood and WebKitGTK UI rendering. Look for wasted allocations, redundant full-state snapshots, non-lazy rendering, or frame-budget jank. Suggest targeted, measurable optimizations."
         },
         SwarmTemplate {
@@ -78,7 +78,7 @@ priv fn swarm_template_catalog(project_root: str) -> SwarmCatalog needs { std.sy
             role: "Motion Engineer",
             provider: "claude",
             skills: ["blood-animations", "blood-grain", "blood-coding"],
-            summary: "Builds snappy 60 fps damped springs, easing curves, Vim motions, and reduced-motion-safe plans.",
+            summary: "Adds animations and makes them smooth.",
             prompt: "Act as Motion Engineer. Design or refine deterministic 60 fps motion using fixed-point easing curves, damped springs, and snappy Vim keyboard transitions. Ensure every animation is reduced-motion safe."
         },
         SwarmTemplate {
@@ -86,7 +86,7 @@ priv fn swarm_template_catalog(project_root: str) -> SwarmCatalog needs { std.sy
             role: "Media Studio",
             provider: "claude",
             skills: ["blood-video-media", "bloodyframes", "blood-grain", "blood-animations"],
-            summary: "Crafts bloodyframes timelines, procedural halftone SVGs, Canvas visualizers, and beat-synced QA.",
+            summary: "Makes graphics, animations and videos.",
             prompt: "Act as Media Studio specialist. Design procedural SVG/Canvas visuals or bloodyframes (bf) timelines with crisp typography, halftone shading, and deterministic frame evaluation. Provide a concise storyboard before editing."
         },
         SwarmTemplate {
@@ -94,7 +94,7 @@ priv fn swarm_template_catalog(project_root: str) -> SwarmCatalog needs { std.sy
             role: "Security & Diff",
             provider: "codex",
             skills: ["blood-coding"],
-            summary: "Adversarial review for injection, path traversal, unsafe shell quoting, secret leaks, and access bypasses.",
+            summary: "Looks for security holes in the latest changes.",
             prompt: "Act as Security & Diff Reviewer. Perform an adversarial review of recent changes for command injection, shell quoting bugs, path traversal, secret exposure, CSP violations, and permission-mode bypasses. Return severity-ranked findings."
         }
     ]
@@ -116,20 +116,20 @@ priv fn swarm_template_catalog(project_root: str) -> SwarmCatalog needs { std.sy
     let squads: Vec<SwarmSquad> = [
         SwarmSquad {
             id: "feature",
-            label: "Feature Squad",
-            desc: "Coordinator + UI Designer + Quality Check",
+            label: "Build a feature",
+            desc: "One plans it, one designs it, one tests it.",
             template_ids: ["coordinator", "designer", "qa"]
         },
         SwarmSquad {
             id: "polish",
-            label: "Polish & Speed",
-            desc: "Code Reducer + Performance + Motion Engineer",
+            label: "Clean up and speed up",
+            desc: "Less code, faster, smoother animations.",
             template_ids: ["reducer", "perf", "motion"]
         },
         SwarmSquad {
             id: "audit",
-            label: "Full Audit",
-            desc: "Quality Check + Security & Diff + Performance",
+            label: "Check everything",
+            desc: "Looks for bugs, security holes and slow spots.",
             template_ids: ["qa", "reviewer", "perf"]
         }
     ]

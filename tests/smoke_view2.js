@@ -930,6 +930,33 @@ async function smoke() {
   select(a);
   await wait(() => shown === a, "Could not return from handoff");
 
+  // Swarm: nothing starts before Start, a failed or finished agent is named as such, clearing keeps the other chats
+  const chatsBefore = model.projects.length;
+  showPanel("swarm");
+  await wait(() => $("swarm-start")?.textContent === "Start 3 agents", "No team is picked: " + $("swarm").textContent);
+  $("swarm").querySelector("[data-squad=audit]").click();
+  check($("swarm").querySelector("[data-squad=audit]").getAttribute("aria-pressed") === "true" && model.projects.length === chatsBefore, "Picking a team started it");
+  $("swarm").querySelector(".swarm-role input[value=perf]").click();
+  check($("swarm-start").textContent === "Start 2 agents" && !$("swarm").querySelector("[data-squad][aria-pressed=true]"), "An agent could not be left out");
+  $("swarm-task").value = "Look over the drafts"; $("swarm-task").dispatchEvent(new Event("input"));
+  $("swarm-start").click();
+  const swarmed = () => swarmChatsFor(chat());
+  await wait(() => swarmed().length === 2 && $("swarm").querySelectorAll(".swarm-card.input").length === 2, "The agents do not ask: " + $("swarm").textContent);
+  check(shown === a && !$("swarm-start"), "The swarm took over the chat");
+  check(swarmed().every(p => p.messages.some(m => m.role === "you" && m.text.includes("Look over the drafts"))), "The task got lost: " + JSON.stringify(swarmed().map(p => p.messages)));
+  $("swarm").querySelector(".swarm-card .primary").click();
+  await wait(() => shown !== a && $("approval").querySelector("div button"), "Review did not open the approval");
+  await approve("Fixture command 101", 0);
+  await approve("Fixture command 102", 0);
+  await wait(() => $("swarm").querySelector(".swarm-card.done"), "The agent did not finish: " + $("swarm").textContent);
+  select(a);
+  await wait(() => shown === a, "Could not leave the swarm chat");
+  $("swarm").querySelector("[data-swarm=stop-all]").click();
+  await wait(() => $("swarm").querySelector(".swarm-card.stopped") && $("swarm").textContent.includes("1 of 2 finished"), "A stopped agent counts as finished: " + $("swarm").textContent);
+  $("swarm").querySelector("[data-swarm=clear]").click();
+  await wait(() => !swarmed().length && $("swarm-start") && !$("swarm-task").value, "The swarm did not clear");
+  $("panel-close").click();
+
   // Markdown stays text
   const box = el("div");
   markdown(box, "# T\n\n- a\n- **b**\n\n| x | y |\n|---|---|\n| 1 | `2` |\n\n```js\nconst a = 1;\n```\n<img src=x onerror=alert(1)>");
