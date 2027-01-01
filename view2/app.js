@@ -593,6 +593,7 @@ function drawWork(item, working) {
 }
 /* The last turn, when it changed files. Undo needs the snapshot, which only lives as long as the app. */
 const undone = new Set();
+const undoneFiles = new Map();
 function currentReview(item) {
   const last = item.reviews?.at(-1);
   return item.turn_id && last?.id !== item.turn_id ? null : last;
@@ -604,14 +605,25 @@ function changedTurn(item) {
 }
 async function confirmUndo(plan) {
   if (!plan.ready) { notice(plan.message); return; }
+  const single = Boolean(plan.path);
   const list = plan.rows.map(row => `${row.action}: ${row.path}`);
-  if (!await ask({ title: "Undo the last turn?", text: `${list.slice(0, 8).join("\n")}${list.length > 8 ? `\nand ${list.length - 8} more` : ""}\n\nThe conversation stays.`, action: "Undo", danger: true })) return;
-  act("checkpointRevert", { id: plan.id });
+  const title = single ? `Revert ${plan.path}?` : "Undo the last turn?";
+  if (!await ask({ title, text: `${list.slice(0, 8).join("\n")}${list.length > 8 ? `\nand ${list.length - 8} more` : ""}\n\nThe conversation stays.`, action: single ? "Revert" : "Undo", danger: true })) return;
+  act("checkpointRevert", { id: plan.id, ...(single ? { path: plan.path } : {}) });
   act("gitDiff", { scope: "uncommitted" });
 }
 function undoResult(plan) {
-  if (plan.rows?.length && plan.rows.every(row => row.status === "applied")) { undone.add(plan.id); drawLog(); }
-  else if (!undone.has(plan.id)) confirmUndo(plan);
+  if (plan.rows?.length && plan.rows.every(row => row.status === "applied")) {
+    if (plan.path) {
+      if (!undoneFiles.has(plan.id)) undoneFiles.set(plan.id, new Set());
+      undoneFiles.get(plan.id).add(plan.path);
+      diffKey = "";
+      drawDiff(chat(), false);
+    } else {
+      undone.add(plan.id);
+    }
+    drawLog();
+  } else if (!undone.has(plan.id)) confirmUndo(plan);
 }
 let frame = 0;
 // Only an append to the already rendered answer can bypass grouping and chapters.

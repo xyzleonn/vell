@@ -687,6 +687,7 @@ priv struct RestoreRow {
 @derive(std.Json)
 priv struct RestorePlan {
     id: str
+    path: str = ""
     ready: bool = false
     rows: Vec<RestoreRow> = []
     message: str = "Checkpoint unavailable. Inspect a current session checkpoint."
@@ -706,44 +707,56 @@ priv fn restore_file(root: str, cp: SavedCheckpoint, path: str, apply: bool) -> 
     move row
 }
 
-priv fn checkpoint_plan(project: Project, cp: SavedCheckpoint, apply: bool) -> RestorePlan needs { Desktop } {
-    let plan = RestorePlan { id: cp.id.clone(), ready: !cp.files.is_empty() }
-    for path in cp.files {
+priv fn checkpoint_plan(project: Project, cp: SavedCheckpoint, apply: bool, only_path: str) -> RestorePlan needs { Desktop } {
+    let targets: Vec<str> = if only_path.is_empty() {
+        cp.files.clone()
+    } else {
+        [p.clone() for p in cp.files if p == only_path]
+    }
+    let plan = RestorePlan { id: cp.id.clone(), path: only_path.clone(), ready: !targets.is_empty() }
+    for path in targets {
         let row = restore_file(project.root, cp, path, false)
         if row.status != "ready" { plan.ready = false }
         plan.rows.push(move row)
     }
-    plan.message = "Conflicting or unavailable files. Nothing was changed."
+    plan.message = if targets.is_empty() { "File not found in this checkpoint." }
+        else { "Conflicting or unavailable files. Nothing was changed." }
     if !plan.ready { return move plan }
-    plan.message = "Restore the listed source contents only. Recreated files use private permissions."
+    plan.message = if only_path.is_empty() {
+        "Restore the listed source contents only. Recreated files use private permissions."
+    } else {
+        "Restore $only_path to its content before this turn."
+    }
     if !apply { return move plan }
     plan.ready = false
     let stopped = false
     let applied: u64 = 0
     for i in 0..plan.rows.len() {
         if stopped { plan.rows[i].status = "pending"; continue }
-        let row = restore_file(project.root, cp, cp.files[i], true)
+        let row = restore_file(project.root, cp, targets[i], true)
         if row.status == "applied" { applied += 1 } else { stopped = true }
         plan.rows[i] = move row
     }
     plan.message = if stopped { "Restore stopped. Applied $applied of ${plan.rows.len()}. Inspect the remaining files." }
+        else if !only_path.is_empty() { "Restored $only_path." }
         else { "Restored $applied files. Historical comparisons are unchanged." }
     move plan
 }
 
-priv fn restore_checkpoint(mut project: Project, mut run: Connection, id: str, apply: bool) needs { Desktop } {
-    let authorized = !apply || (!id.is_empty() && run.previewed_checkpoint == id)
+priv fn restore_checkpoint(mut project: Project, mut run: Connection, id: str, apply: bool, only_path: str) needs { Desktop } {
+    let token = "$id|$only_path"
+    let authorized = !apply || (!id.is_empty() && run.previewed_checkpoint == token)
     run.previewed_checkpoint = ""
-    let plan = RestorePlan { id: id.clone() }
+    let plan = RestorePlan { id: id.clone(), path: only_path.clone() }
     if project.running || project.explaining {
         plan.message = "Wait for the current operation to finish."
     } else if !authorized {
         plan.message = "Preview this checkpoint before restoring."
     } else {
         for cp in run.checkpoints {
-            if cp.id == id { plan = checkpoint_plan(project, cp, apply); break }
+            if cp.id == id { plan = checkpoint_plan(project, cp, apply, only_path); break }
         }
-        if plan.ready { run.previewed_checkpoint = id.clone() }
+        if plan.ready { run.previewed_checkpoint = token }
     }
     emit("checkpointPlan", chat_id(project), std.json.encode(plan))
     if apply { notice(plan.message) }

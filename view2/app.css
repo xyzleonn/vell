@@ -1486,6 +1486,11 @@ button.link:hover { text-decoration: underline; }
 #rpanel .resume-answer { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
 .turn-events > details { padding-block: var(--s3); font-size: .8125rem; }
 .recent-usage button { display: grid; width: 100%; min-width: 0; height: auto; text-align: left; padding: var(--s3); gap: var(--s1); }
+.diff-revert { flex: none; height: 1.5rem; padding: 0 var(--s4); font-size: .75rem; color: var(--muted); border: 1px solid var(--line); border-radius: var(--radius); }
+.diff-revert:hover { color: var(--text); border-color: var(--strong); background: var(--hover); }
+.budget-warn { margin: var(--s3) 0; padding: var(--s3) var(--s4); border-radius: var(--radius); border: 1px solid color-mix(in srgb, var(--yellow) 55%, var(--line)); color: var(--yellow); font-size: .8125rem; }
+.budget-row { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--line); font-size: .8125rem; color: var(--muted); }
+.budget-row input { width: 5.5rem; height: 1.75rem; padding: 0 var(--s3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--text); font: .8125rem var(--mono); }
 .recent-usage button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent-usage button small { white-space: normal; font-variant-numeric: tabular-nums; }
 

@@ -80,13 +80,23 @@ function drawDiff(item, switched) {
   $("commit").hidden = scope !== "uncommitted" || !list.length;
   $("diff-sum").textContent = list.length ? `${list.length} ${list.length === 1 ? "file" : "files"}, +${total[0]} −${total[1]}` : "";
   const top = same ? $("diff-files").scrollTop : 0;
+  const turn = scope === "turn" && !busy(item) ? changedTurn(item) : null;
+  const reverted = turn ? undoneFiles.get(turn.id) : null;
   $("diff-files").replaceChildren(...(list.length ? list.map((file, i) => {
+    const canRevert = Boolean(turn?.undo && !undone.has(turn.id) && !reverted?.has(file.path));
     const node = el("details", { className: "file", open: expanded.get(file.path) ?? (i < 12) },
       el("summary", { title: file.path }, el("span", { className: "path", textContent: file.path.split("/").pop() }),
         el("span", { className: "dir", textContent: file.path.split("/").slice(0, -1).join("/") }),
         ...(file.state ? [el("span", { className: "file-state", textContent: file.state })] : []),
+        ...(reverted?.has(file.path) ? [el("span", { className: "file-state", textContent: "Reverted" })] : []),
         ...(file.add ? [el("span", { className: "plus", textContent: `+${file.add}` })] : []),
-        ...(file.del ? [el("span", { className: "minus", textContent: `−${file.del}` })] : [])),
+        ...(file.del ? [el("span", { className: "minus", textContent: `−${file.del}` })] : []),
+        ...(canRevert ? [el("button", { type: "button", className: "diff-revert", textContent: "Revert",
+          title: "Restore this file to before the turn", onclick: event => {
+            event.preventDefault();
+            event.stopPropagation();
+            act("checkpointPreview", { id: turn.id, path: file.path });
+          } })] : [])),
       el("pre", { tabIndex: 0 }));
     const fill = () => {
       const pre = node.lastChild;
@@ -447,7 +457,7 @@ function drawContext() {
   if (!item) return;
   const meter = meters.get(idOf(item)), attached = files.get(idOf(item)) || [];
   const recent = (item.timeline || []).slice(-3);
-  const key = JSON.stringify([idOf(item), meter, recent, homeOf(item).memory, attached.map(file => file.name), busy(item), can(item, "compact")]);
+  const key = JSON.stringify([idOf(item), meter, recent, homeOf(item).memory, attached.map(file => file.name), busy(item), can(item, "compact"), model.prefs.session_budget_cents || 0]);
   if (key === contextKey) return;
   contextKey = key;
   const preview = $("context-preview");
@@ -458,12 +468,24 @@ function drawContext() {
   const card = (title, text, ...rest) => el("article", { className: "panel-card" }, el("h3", { textContent: title }), el("p", { textContent: text }), el("div", { className: "links" }, ...rest));
   const actions = [panelButton("Start over", "refresh", () => act("newSession"), { disabled: busy(item), title: "Keep this chat, but let the agent begin with an empty memory" })];
   if (can(item, "compact")) actions.unshift(panelButton("Compact", "compare", () => act("compact"), { disabled: busy(item), title: "Shorten the conversation to a summary to make room" }));
+  const budgetVal = model.prefs.session_budget_cents ? (model.prefs.session_budget_cents / 100).toFixed(2) : "";
+  const budgetInput = el("input", { type: "number", min: "0", step: "0.50", placeholder: "Off", value: budgetVal, ariaLabel: "Soft session budget in USD" });
+  const budgetForm = el("form", { className: "budget-row", onsubmit: event => {
+    event.preventDefault();
+    const num = Number(budgetInput.value);
+    const cents = Number.isFinite(num) && num > 0 ? Math.round(num * 100) : 0;
+    model.prefs.session_budget_cents = cents;
+    send("prefs", { data: JSON.stringify(model.prefs) });
+    notice(cents ? `Soft session budget set to $${(cents / 100).toFixed(2)}.` : "Soft session budget turned off.");
+  } }, el("label", { textContent: "Soft budget (USD)" }), budgetInput, el("button", { type: "submit", className: "outline", textContent: "Save" }));
   $("ctx").replaceChildren(
     panelHead("Context", "What the agent knows in this chat.", ...actions),
     ...(meter ? [el("article", { className: "panel-card" },
       el("div", { className: "ctx-fill" }, el("strong", { textContent: `${meter.pct}% full` }), el("span", { textContent: `${meter.text}, ${meter.free}` })),
       el("div", { className: "track " + meter.level }, el("i", { style: `width:${Math.max(meter.pct, 1)}%` })),
-      el("dl", {}, ...meter.rows.map(row => el("div", {}, el("dt", { textContent: row.label }), el("dd", { textContent: row.value })))))] : []),
+      ...(meter.budget_note ? [el("p", { className: "budget-warn", role: "status", textContent: meter.budget_note })] : []),
+      el("dl", {}, ...meter.rows.map(row => el("div", {}, el("dt", { textContent: row.label }), el("dd", { textContent: row.value })))),
+      budgetForm)] : []),
     ...(recent.length ? [recentUsage(recent)] : []),
     el("div", { className: "ctx-cards" },
       card("Project memory", homeOf(item).memory || "Things every chat in this project should know. Nothing written yet.", link("Edit memory", () => openMemory(homeOf(item)))),

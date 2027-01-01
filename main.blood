@@ -611,7 +611,8 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
             search_in_text("Notes", notes, data, 4, mut rows)
             for hit in mut hits { hit.text = redact_export_text(hit.text, "") }
             for hit in mut rows { hit.text = redact_export_text(hit.text, "") }
-            emit("unifiedHits", chat_id(item), std.json.encode(UnifiedHits { query: data.clone(), paths: files, files: hits, notes: rows }))
+            let turns = search_project_turns(app.saved.projects, owner_id(item), data, 8)
+            emit("unifiedHits", chat_id(item), std.json.encode(UnifiedHits { query: data.clone(), paths: files, files: hits, notes: rows, turns: move turns }))
             return
         }
         "reviewTree" | "mergeTree" => {
@@ -817,7 +818,7 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
             inspect_checkpoint(mut app.saved.projects[index], app.connections[index], property(request, "id"))
         }
         "checkpointPreview" | "checkpointRevert" => {
-            restore_checkpoint(mut app.saved.projects[index], mut app.connections[index], property(request, "id"), op == "checkpointRevert")
+            restore_checkpoint(mut app.saved.projects[index], mut app.connections[index], property(request, "id"), op == "checkpointRevert", property(request, "path"))
             if op == "checkpointRevert" {
                 send_code(mut app, true)
                 request_git_badge(mut app)
