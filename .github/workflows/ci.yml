@@ -42,11 +42,11 @@ jobs:
         run: blood test
 
       - name: Python tests
-        run: python3 -m unittest tests.context_import_test tests.update_test tests.launcher_test
+        run: python3 -m unittest tests.context_import_test tests.update_test tests.launcher_test tests.vell_cli_test
 
       - name: JS syntax and remote tests
         run: |
-          for f in view/*.js view2/*.js; do node --check "$f"; done
+          for f in view/*.js view2/*.js remote/*.js; do node --check "$f"; done
           node tests/test_remote_js.js
 
       - name: Build
@@ -68,3 +68,54 @@ jobs:
             python3 -I macos/test_agent_recovery.py .
             python3 -I macos/test_features.py .
           '
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Homebrew dependencies
+        run: brew install pkg-config libsoup json-glib
+
+      # Keep in sync with `toolchain` in package.blood.
+      - name: Install Blood 0.0.26
+        run: |
+          mkdir -p ~/.blood/toolchains/bloodline-0.0.26 ~/.blood/bin
+          curl -fsSL https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-darwin-aarch64.tar.gz \
+            | tar xz -C ~/.blood/toolchains/bloodline-0.0.26
+          ln -sfn toolchains/bloodline-0.0.26 ~/.blood/default
+          ln -sfn ../default/blood ~/.blood/bin/blood
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch dependencies
+        run: blood pkg fetch
+
+      - name: Typecheck and lint
+        run: |
+          blood check
+          blood lint
+
+      - name: Unit tests
+        env:
+          BLOOD_CC: ${{ github.workspace }}/macos/cc
+        run: blood test
+
+      - name: JS, remote and CLI tests
+        run: |
+          for f in view/*.js view2/*.js remote/*.js; do node --check "$f"; done
+          node tests/test_remote_js.js
+          python3 -m unittest tests.context_import_test tests.update_test tests.launcher_test tests.vell_cli_test
+
+      - name: Build macOS Vell.app and run native harness tests
+        run: |
+          dest="$RUNNER_TEMP/vell-ci"
+          DESTDIR="$dest" ./macos/build.sh view2
+          app="$dest/Vell.app"
+          exe="$app/Contents/MacOS/Vell"
+          sh macos/smoke.sh "$exe" view2
+          sh macos/test_chat_ui.sh "$exe"
+          python3 -I macos/test_harness.py "$app"
+          python3 -I macos/test_presence.py "$exe"
+          python3 -I macos/test_planning.py "$app"
+          python3 -I macos/test_tool_loops.py "$app"
+          python3 -I macos/test_agent_recovery.py "$app"

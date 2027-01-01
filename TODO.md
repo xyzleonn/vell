@@ -8,7 +8,7 @@
 
 ## After the beta
 
-- [ ] Build and test the Mac app in CI.
+- [x] Build and test the Mac app in CI.
 - [ ] Offer a Mac app to download. This needs a Developer ID, notarization and an updater that works without a checkout.
 - [ ] Test VoiceOver, and dictation with a real microphone on macOS.
 - [ ] Windows: try the Linux build under WSL and write the steps down.

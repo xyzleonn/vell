@@ -4,7 +4,7 @@ Stand 01.01.2027 · View2 · lokaler Arbeitsstand auf Basis von `f88e374`
 
 **Ziel** ist ein Agent, dessen Arbeit jederzeit nachvollziehbar und steuerbar bleibt. Vell behält Ink, Wink, die bisherigen Themes, die native Typografie und die Aufteilung in Unterhaltung, Composer und Seitenpanel. Orientierung geben [VELL_DESIGN.md](../VELL_DESIGN.md) und die bestehenden View2-Komponenten.
 
-**Status**: Alle lokalen Implementierungs- und macOS-Fixture-Aufgaben (M0–M9) sind umgesetzt und verifiziert (46/47 DONE). Offen bleibt nur die externe Abnahme außerhalb dieser macOS-Fixture-Umgebung (Linux-Smokes unter GTK/WebKitGTK sowie echte Claude-Code-/Codex-Sitzungen und manuelle VoiceOver-Prüfung).
+**Status**: Alle lokalen Implementierungs- und macOS-Fixture-Aufgaben (M0–M10) inklusive Remote-Parität, Vell CLI und macOS-CI sind umgesetzt und verifiziert. Offen bleibt nur die externe Abnahme außerhalb dieser macOS-Fixture-Umgebung (Linux-Smokes auf einem Linux-Host sowie echte Claude-Code-/Codex-Sitzungen und manuelle VoiceOver-Prüfung).
 
 ## Arbeitsweise
 
@@ -43,7 +43,7 @@ Quellen sind [activity.js](../view2/activity.js), [app.js](../view2/app.js) und 
 - [x] DONE – Vorbereitung, Sessionstart, Komprimierung, Tools, Ausgabeprüfung, Schreiben, Dateivergleich und Stoppen unterscheiden.
 - [x] DONE – Turnwechsel und Timer gegen veraltete Zustände absichern. Nach 30 Sekunden ohne neue Ausgabe eine Pause anzeigen und bei neuer Ausgabe zurücksetzen.
 - [x] DONE – Optionales Wink-Verhalten beim Denken, Lesen, Schreiben, bei Fehlern und beim Stoppen. Abschlussanimation nur nach Erfolg. Reduzierte Bewegung und ruhige Screenreader-Ansagen berücksichtigen.
-- [x] DONE – Idle, Freigabe und Abschluss visuell mit Wink abgestimmt. Schnelle Phasenwechsel (80 Updates) auf Flackern geprüft ([test_presence.py](../macos/test_presence.py)).
+- [x] DONE – Normalisierte 3×3-Punkt-Ladeanimation über der Chat-Box (`#think .grid`, mit Fehler-Akzent, Pause beim Stoppen und Reduced-Motion). Idle, Freigabe und Abschluss behalten Wink; schnelle Phasenwechsel (80 Updates) auf Flackern geprüft ([test_presence.py](../macos/test_presence.py)).
 
 Quellen sind [usage.blood](../usage.blood), [app.js](../view2/app.js) und [app.css](../view2/app.css).
 
@@ -102,15 +102,24 @@ Quellen sind [workflows.js](../view2/workflows.js), [panels.js](../view2/panels.
 - [x] DONE – **M9.4** – Bei komplexen Aufgaben Planung, gezielte Rückfragen, Ausführung und Verifikation verbunden und doppelte Statusberichte/Wiederholungen über `task_guidance` reduziert ([lifecycle.blood](../lifecycle.blood)).
 - [x] DONE – **M9.5** – Vorher-Nachher-Vergleich mit denselben sechs Fixtures durchgeführt (Baseline `harness-presence.FaWkhS` vs. `harness-complete.zhzk16`): identische Fehlerschleife stoppt bei 3 statt 4 Aufrufen/Fehlern (1,85 s vs. 1,90 s), 0 Fehlalarme in allen fünf Kontrollfällen.
 
+## M10 · Agent Intelligence v2, Remote-Parität, CLI & macOS-CI · P1
+
+- [x] DONE – **M10.1** – Strukturierte Test-Runner-Auswertung (`blood test`, `cargo test`, `pytest`, `unittest`) in [source.blood](../source.blood) und Anzeige verifizierter Pass/Fail/Skip-Zahlen in [activity.js](../view2/activity.js) sowie [remote/app.js](../remote/app.js). Freitext-Ausgaben werden nicht gezählt.
+- [x] DONE – **M10.2** – Shell-Loop-Schutz für 3 identisch fehlschlagende `run_command`-Runden (`exit!=0`) in [local_agent.blood](../local_agent.blood) ergänzt und per Unit-Test in [local_loop_tests.blood](../local_loop_tests.blood) abgesichert.
+- [x] DONE – **M10.3** – Exakte Byte-Aufschlüsselung für aktive lokale Agentenfenster (`System`, `Messages`, `Tool outputs`) über `contextBytes` in [main.blood](../main.blood) und [panels.js](../view2/panels.js).
+- [x] DONE – **M10.4** – Vell Remote / iOS ([remote/app.js](../remote/app.js), [remote/index.html](../remote/index.html), [remote/remote.css](../remote/remote.css)) auf Harness-Stand gebracht: Activity-Pairing & Zusammenfassung, 30s+-Stille-Hinweis, Recovery-Leiste, strukturierte Check-Zusammenfassung und Steer/Queue-Umschalter pro Turn.
+- [x] DONE – **M10.5** – Vell CLI ([tools/vell_cli.py](../tools/vell_cli.py), [tools/install_cli.sh](../tools/install_cli.sh), [tests/vell_cli_test.py](../tests/vell_cli_test.py)) verifiziert und macOS-CI-Job (`macos-15`) in [.github/workflows/ci.yml](../.github/workflows/ci.yml) ergänzt.
+
 ## Nachweise und Grenzen
 
-Letzter lokaler Testbuild ist [Vell.app](../build/harness-complete.zhzk16/Vell.app). Das Build-Verzeichnis ist lokal und kann sich ändern. Die installierte App wurde nicht ersetzt. Die Änderungen sind noch nicht committed oder gepusht.
+Letzter lokaler Testbuild ist [Vell.app](../build/harness-m10.ucEBbG/Vell.app). Das Build-Verzeichnis ist lokal und kann sich ändern. Die installierte App wurde nicht ersetzt.
 
 | Prüfung | Beobachtung |
 | --- | --- |
-| Blood 0.0.26 | Check bestanden, 0 Lint-Befunde, 158 von 158 Tests bestanden |
+| Blood 0.0.26 | Check bestanden, 0 Lint-Befunde, 159 von 159 Tests bestanden |
+| Remote & CLI | `test_remote_js.js` 11/11, `tests/test_web.py` 20/20, `tests/vell_cli_test.py` 10/10 bestanden |
 | Native macOS-App | `CHAT_UI_OK`, `HARNESS_OK`, `PRESENCE_OK`, `PLANNING_OK`, `TOOL_LOOPS_OK`, `LEGACY_OK`, `SESSION_OK`, `AGENT_CHAT_OK`, `AGENT_RECOVERY_OK`, `PROJECT_OK`, `MENU_OK` und `QUIT_OK` |
-| Signatur und JS | Lokale Ad-hoc-Signatur geprüft, Syntaxprüfung aller View2-Skripte bestanden |
+| Signatur und JS | Lokale Ad-hoc-Signatur geprüft, Syntaxprüfung für `view/*.js`, `view2/*.js` und `remote/*.js` bestanden |
 | Globale Verifikation | `git diff --check` und `verify.py check` bestanden |
 | Linux / Live-CLI | Linux-Smokes unter GTK/WebKitGTK sowie reale Claude-Code-/Codex-Sitzungen und manuelle VoiceOver-Abnahme auf diesem Host nicht ausführbar (offen) |
 
