@@ -71,7 +71,7 @@ priv fn local_bundled_doc(install: str, name: str) -> str needs { std.sys.Fs } {
 }
 
 priv fn local_resource_text(name: str, raw_path: str) -> str needs { Desktop, std.sys.Env, std.sys.Fs } {
-    let available: Vec<str> = ["spoor", "bloodcn", "bloodlings", "vitals"]
+    let available: Vec<str> = ["spoor", "bloodcn", "bloodlings", "vitals", "blood-libs", "blood-anything"]
     if !available.contains(name) { return "" }
     let data_home = std.sys.Env.var("XDG_DATA_HOME").unwrap_or("")
     let home = std.sys.Env.var("HOME").unwrap_or("")

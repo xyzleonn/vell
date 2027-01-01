@@ -320,7 +320,7 @@ test "Blood animation builder computes easing/spring frames and emits Blood + CS
 
 test "bundled Blood agent skills have valid portable frontmatter" {
     provide { std.sys.Host } {
-        let names = ["blood-coding", "blood-animations", "blood-video-media", "blood-ui-accessibility", "vell-artifacts"]
+        let names = ["blood-coding", "blood-animations", "blood-video-media", "blood-ui-accessibility", "vell-artifacts", "blood-libs", "blood-anything"]
         for name in names {
             let a_path = ".agents/skills/$name/SKILL.md"
             let c_path = ".claude/skills/$name/SKILL.md"
