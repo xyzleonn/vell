@@ -55,6 +55,8 @@ priv struct UiPrefs {
     /// Agents may use the Browser tab, with its logins.
     agent_browser: bool = true
     fun: bool = true
+    /// Optional soft session budget warning in USD cents (0 = off).
+    session_budget_cents: u64 = 0
 }
 
 @derive(Eq, std.Json)
@@ -1023,7 +1025,7 @@ priv fn render(mut app: App) needs { Desktop } {
     let sel_idx = project_index(app, app.saved.selected)
     if sel_idx is .Some(index) {
         let limit = context_limit_for(app.saved, app.saved.projects[index])
-        emit("meter", app.saved.selected, std.json.encode(context_meter(app.saved.projects[index], limit)))
+        emit("meter", app.saved.selected, std.json.encode(context_meter_with_cost(app.saved.projects[index], limit, app.saved.rates, app.saved.prefs.session_budget_cents)))
     }
     emit_event(state_event(mut app.saved, mut app.shown))
     if sel_idx is .Some(index) {

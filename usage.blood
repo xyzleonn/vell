@@ -556,27 +556,96 @@ priv struct ContextMeter {
     level: str = ""
     text: str = ""
     free: str = ""
+    budget_note: str = ""
     rows: Vec<UsageFigure> = []
 }
 
+priv fn parse_usd_rate(raw: str) -> f64 {
+    let text = raw.trim()
+    if text.is_empty() { return 0.0 }
+    let whole: f64 = 0.0
+    let frac: f64 = 0.0
+    let scale: f64 = 1.0
+    let in_frac = false
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b == 46 && !in_frac { in_frac = true; continue }
+        if b < 48 || b > 57 { return 0.0 }
+        let digit = (b - 48).to_f64()
+        if in_frac {
+            scale *= 10.0
+            frac += digit / scale
+        } else {
+            whole = whole * 10.0 + digit
+        }
+    }
+    whole + frac
+}
+
+priv fn format_usd(amount: f64) -> str {
+    let cents = (amount * 100.0).round().to_u64()
+    let dollars = cents / 100
+    let rem = cents % 100
+    if rem < 10 { "$$$dollars.0$rem" } else { "$$$dollars.$rem" }
+}
+
+priv fn resolve_model_rates(agent: str, model: str, rates: Vec<ModelRate>) -> Option<(f64, f64, f64)> {
+    let key = "$agent:$model"
+    for r in rates {
+        if r.key == key {
+            let input = parse_usd_rate(r.input)
+            let cached = parse_usd_rate(r.cached)
+            let output = parse_usd_rate(r.output)
+            if input > 0.0 || cached > 0.0 || output > 0.0 { return .Some((input, cached, output)) }
+        }
+    }
+    if list_price(agent, model) is .Some(p) {
+        return .Some((parse_usd_rate(p.input), parse_usd_rate(p.cached), parse_usd_rate(p.output)))
+    }
+    .None
+}
+
 priv fn context_meter(project: Project, fallback_limit: u64) -> ContextMeter {
+    let empty: Vec<ModelRate> = []
+    context_meter_with_cost(project, fallback_limit, empty, 0)
+}
+
+priv fn context_meter_with_cost(project: Project, fallback_limit: u64, rates: Vec<ModelRate>, budget_cents: u64) -> ContextMeter {
     let stats = project.stats
     let limit = if stats.context_limit > 0 { stats.context_limit } else { fallback_limit }
     let used = std.num.min(stats.context_used, limit)
     let pct = percent_of(used, limit)
+    let rows: Vec<UsageFigure> = [
+        UsageFigure { label: "Messages", value: "${stats.turns}" },
+        UsageFigure { label: "Input", value: token_text(stats.input_tokens) },
+        UsageFigure { label: "From cache", value: token_text(stats.cached_tokens) },
+        UsageFigure { label: "Output", value: token_text(stats.output_tokens) },
+        UsageFigure { label: "Tool calls", value: "${stats.tool_calls}" },
+        UsageFigure { label: "Files changed", value: "${stats.total_files_changed}" }
+    ]
+    let budget_note = ""
+    if resolve_model_rates(project.provider, active_model_label(project), rates) is .Some((in_rate, cache_rate, out_rate)) {
+        let uncached_in = stats.input_tokens - std.num.min(stats.input_tokens, stats.cached_tokens)
+        let cost_usd = (uncached_in.to_f64() * in_rate + stats.cached_tokens.to_f64() * cache_rate + stats.output_tokens.to_f64() * out_rate) / 1_000_000.0
+        let saved_usd = if in_rate > cache_rate { stats.cached_tokens.to_f64() * (in_rate - cache_rate) / 1_000_000.0 } else { 0.0 }
+        if cost_usd >= 0.005 {
+            rows.push(UsageFigure { label: "Est. session cost", value: "≈ ${format_usd(cost_usd)}" })
+        }
+        if saved_usd >= 0.005 {
+            rows.push(UsageFigure { label: "Cache saved", value: "≈ ${format_usd(saved_usd)}" })
+        }
+        let cost_cents = (cost_usd * 100.0).round().to_u64()
+        if budget_cents > 0 && cost_cents >= budget_cents {
+            budget_note = "Estimated session cost (${format_usd(cost_usd)}) reached your ${format_usd(budget_cents.to_f64() / 100.0)} soft budget."
+        }
+    }
     ContextMeter {
         pct: pct,
         level: if pct >= 90 { "full" } else if pct >= 70 { "high" } else { "" },
         text: "${token_text(used)} of ${token_text(limit)}",
         free: "${token_text(limit - used)} free",
-        rows: [
-            UsageFigure { label: "Messages", value: "${stats.turns}" },
-            UsageFigure { label: "Input", value: token_text(stats.input_tokens) },
-            UsageFigure { label: "From cache", value: token_text(stats.cached_tokens) },
-            UsageFigure { label: "Output", value: token_text(stats.output_tokens) },
-            UsageFigure { label: "Tool calls", value: "${stats.tool_calls}" },
-            UsageFigure { label: "Files changed", value: "${stats.total_files_changed}" }
-        ]
+        budget_note: move budget_note,
+        rows: move rows
     }
 }
 

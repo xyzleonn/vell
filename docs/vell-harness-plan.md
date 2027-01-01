@@ -110,13 +110,20 @@ Quellen sind [workflows.js](../view2/workflows.js), [panels.js](../view2/panels.
 - [x] DONE – **M10.4** – Vell Remote / iOS ([remote/app.js](../remote/app.js), [remote/index.html](../remote/index.html), [remote/remote.css](../remote/remote.css)) auf Harness-Stand gebracht: Activity-Pairing & Zusammenfassung, 30s+-Stille-Hinweis, Recovery-Leiste, strukturierte Check-Zusammenfassung und Steer/Queue-Umschalter pro Turn.
 - [x] DONE – **M10.5** – Vell CLI ([tools/vell_cli.py](../tools/vell_cli.py), [tools/install_cli.sh](../tools/install_cli.sh), [tests/vell_cli_test.py](../tests/vell_cli_test.py)) verifiziert und macOS-CI-Job (`macos-15`) in [.github/workflows/ci.yml](../.github/workflows/ci.yml) ergänzt.
 
+## M11 · Per-File Undo, Remote Diffs, Projekt-Suche & Kosten/Budget · P1
+
+- [x] DONE – **M11.1** – Per-File Undo im Diff-Panel: Einzelne Dateien aus dem Turn-Checkpoint über `checkpointPreview`/`checkpointRevert` mit `path`-Filter gezielt zurückrollen ([source.blood](../source.blood), [main.blood](../main.blood), [panels.js](../view2/panels.js), [app.js](../view2/app.js)).
+- [x] DONE – **M11.2** – Diff- & Turn-Review-Sheet für Vell Remote / iOS: Geänderte Dateien, +/- Zeilenzahlen, Coverage, Check-Ergebnisse und aufklappbare Datei-Diffs direkt mobil lesbar ([remote/index.html](../remote/index.html), [remote/app.js](../remote/app.js), [remote/remote.css](../remote/remote.css)).
+- [x] DONE – **M11.3** – Projektweite Chat- & Turn-Suche in `unifiedSearch`: Durchsucht Antworten, Eingaben und Fehler über alle aktiven und archivierten Chats desselben Projekts und springt direkt zum Turn ([repo.blood](../repo.blood), [main.blood](../main.blood), [tools.js](../view2/tools.js), [planning_tests.blood](../planning_tests.blood)).
+- [x] DONE – **M11.4** – Kosten-, Cache-Ersparnis & Soft-Budget-Warnung im Kontext-Panel: Geschätzte Session-Kosten und Cache-Ersparnis aus Raten/Listenpreisen sowie optionales USD-Soft-Budget (`session_budget_cents`) mit Warnhinweis ([usage.blood](../usage.blood), [model.blood](../model.blood), [panels.js](../view2/panels.js), [planning_tests.blood](../planning_tests.blood)).
+
 ## Nachweise und Grenzen
 
-Letzter lokaler Testbuild ist [Vell.app](../build/harness-m10.ucEBbG/Vell.app). Das Build-Verzeichnis ist lokal und kann sich ändern. Die installierte App wurde nicht ersetzt.
+Letzter lokaler Testbuild ist [Vell.app](../build/harness-m11.tEwrnx/Vell.app). Das Build-Verzeichnis ist lokal und kann sich ändern. Die installierte App wurde nicht ersetzt.
 
 | Prüfung | Beobachtung |
 | --- | --- |
-| Blood 0.0.26 | Check bestanden, 0 Lint-Befunde, 159 von 159 Tests bestanden |
+| Blood 0.0.26 | Check bestanden, 0 Lint-Befunde, 161 von 161 Tests bestanden |
 | Remote & CLI | `test_remote_js.js` 11/11, `tests/test_web.py` 20/20, `tests/vell_cli_test.py` 10/10 bestanden |
 | Native macOS-App | `CHAT_UI_OK`, `HARNESS_OK`, `PRESENCE_OK`, `PLANNING_OK`, `TOOL_LOOPS_OK`, `LEGACY_OK`, `SESSION_OK`, `AGENT_CHAT_OK`, `AGENT_RECOVERY_OK`, `PROJECT_OK`, `MENU_OK` und `QUIT_OK` |
 | Signatur und JS | Lokale Ad-hoc-Signatur geprüft, Syntaxprüfung für `view/*.js`, `view2/*.js` und `remote/*.js` bestanden |
