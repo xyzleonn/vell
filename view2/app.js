@@ -568,12 +568,10 @@ function drawWork(item, working) {
   const planReady = !busy(item) && item.plan_mode && item.phase === "finished" && !item.queued?.length && !item.pending_question?.options?.length;
   if (!planReady && !over && !turn && !review?.checks?.trim()) { $("busy")?.remove(); return; }
   const node = $("busy") || el("div", { id: "busy" });
-  const celebrate = model.prefs.fun && item.phase === "finished" && !!over;
-  const key = [idOf(item), over, celebrate, planReady, review?.id, undone.has(turn?.id)].join("\0");
+  const key = [idOf(item), over, planReady, review?.id, undone.has(turn?.id)].join("\0");
   if (node.dataset.key !== key) {
     node.dataset.key = key;
     node.replaceChildren(el("span", { textContent: over }));
-    if (celebrate) node.prepend(el("span", { className: "wink", ariaHidden: "true" }, el("i"), el("i")));
     if (planReady) {
       node.append(el("button", { textContent: "Prepare implementation", onclick: () => {
         if ($("input").value.trim() || files.get(model.selected)?.length) { notice("Finish your current draft first."); return; }

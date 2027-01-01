@@ -1463,10 +1463,9 @@ button.link:hover { text-decoration: underline; }
 #delegates span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #delegates span + span { flex: none; }
 .wink { display: none; }
-:root[data-fun] :is(#hello, #approval) .wink, #busy .wink { flex: none; display: inline-flex; gap: 2px; align-items: center; height: 1rem; color: var(--text); }
+:root[data-fun] :is(#hello, #approval) .wink { flex: none; display: inline-flex; gap: 2px; align-items: center; height: 1rem; color: var(--text); }
 #hello .wink { margin-right: var(--s4); vertical-align: middle; }
 #approval .wink { align-self: center; color: var(--yellow); }
-#busy .wink i:last-child { transform: scaleY(.3); }
 .wink i { width: .5rem; height: .5rem; border: 1px solid currentColor; border-radius: 50%; display: grid; place-items: center; }
 .wink i::before { content: ""; width: .1875rem; height: .1875rem; background: currentColor; border-radius: 50%; }
 @media (prefers-reduced-motion: no-preference) {

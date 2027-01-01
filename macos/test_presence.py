@@ -44,7 +44,7 @@ DRIVER = """
     item.phase = "finished";
     works.set(idOf(item), {worked:"Worked for 3s"});
     drawLog();
-    check($("busy").querySelector(".wink"), "result wink");
+    check(!$("busy").querySelector(".wink"), "no wink in busy");
     model.prefs.fun = false;
     drawLog();
     check(!$("busy").querySelector(".wink"), "fun off");
