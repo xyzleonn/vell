@@ -1,5 +1,7 @@
 # Todo
 
+[Vell Harness – Plan und Fortschritt](docs/vell-harness-plan.md)
+
 ## Before announcing the beta
 
 - [ ] Install Vell from a fresh clone on macOS and on Linux, and use it with a real Claude Code and a real Codex test account.

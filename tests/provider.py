@@ -4,6 +4,7 @@ import json
 import subprocess
 from pathlib import Path
 import sys
+import time
 
 
 def send(**event):
@@ -137,6 +138,20 @@ def codex():
                         subprocess.run(["git", "commit", "-qm", "Complete alpha"], check=True)
                 send(method="item/agentMessage/delta", params={"delta": "Workflow verified."})
                 send(method="turn/completed", params={"turn": {"status": "completed"}})
+                continue
+            if any(item.get("text", "").endswith("Vell harness fixture") for item in params.get("input", [])):
+                command = dict(type="commandExecution", id="cmd1", command="check fixture")
+                send(method="turn/started", params={"turn": {"id": "turn-workspace"}})
+                send(method="item/started", params={"item": command})
+                time.sleep(.5)
+                send(method="item/commandExecution/outputDelta",
+                     params=dict(itemId="cmd1", turnId="turn-workspace", delta="live fixture"))
+                time.sleep(1)
+                update()
+                command.update(exitCode=2, aggregatedOutput="fixture error")
+                send(method="item/completed", params={"item": command})
+                send(method="item/agentMessage/delta", params={"delta": "Review the result."})
+                send(method="turn/completed", params={"turn": {"status": "completed", "id": "turn-workspace"}})
                 continue
             queue = [101, 102]
             for identifier in queue:
