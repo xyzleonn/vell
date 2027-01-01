@@ -117,6 +117,14 @@ function commandSummary(review) {
     const n = results.filter(r => r.status === status).length;
     return n ? n + " " + status : "";
   });
+  const runners = results.filter(r => r.runner);
+  if (runners.length) {
+    const tp = runners.reduce((n, r) => n + (r.passed_tests || 0), 0);
+    const tf = runners.reduce((n, r) => n + (r.failed_tests || 0), 0);
+    const ts = runners.reduce((n, r) => n + (r.skipped_tests || 0), 0);
+    const counts = [tp ? tp + " passed" : "", tf ? tf + " failed" : "", ts ? ts + " skipped" : ""].filter(Boolean);
+    if (counts.length) parts.push("tests: " + counts.join(", "));
+  }
   return "Commands · " + parts.filter(Boolean).join(" · ") + (results.length >= 100 ? " (first 100)" : "");
 }
 

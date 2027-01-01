@@ -623,7 +623,18 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
             let system = if provider.starts_with("api:") || (provider != "claude" && !app.saved.projects[index].session.is_empty()) { "" } else { session_context(app, index) }
             let lead = turn_context(app, index, data)
             let prompt = if provider.starts_with("api:") { data.clone() } else { expand_command(app, app.saved.projects[index].root, provider, data) }
-            emit("contextBytes", chat_id(app.saved.projects[index]), "${system.len() + lead.len()}")
+            let local_breakdown = if provider.starts_with("api:") && !app.connections[index].local_messages.is_empty() {
+                let sys_b: u64 = 0
+                let msg_b: u64 = 0
+                let tool_b: u64 = 0
+                for lm in app.connections[index].local_messages {
+                    if lm.role == "system" { sys_b += lm.content.len() }
+                    else if lm.role == "tool" { tool_b += lm.content.len() }
+                    else { msg_b += lm.content.len() }
+                }
+                "|$sys_b|$msg_b|$tool_b"
+            } else { "" }
+            emit("contextBytes", chat_id(app.saved.projects[index]), "${system.len() + lead.len()}$local_breakdown")
             emit("contextPreview", chat_id(app.saved.projects[index]), redact_export_text("$system$lead$prompt", ""))
             return
         }

@@ -405,7 +405,9 @@ $("serve").onsubmit = event => {
 
 /* Context */
 // Exact UTF-8 lengths of visible text. Provider history and tokenization can differ.
-function contextSizes(item, docs, instructions) {
+function contextSizes(item, docs, raw) {
+  const parts = String(raw || "0").split("|").map(Number);
+  const instructions = parts[0] || 0;
   const encoder = new TextEncoder();
   const bytes = text => encoder.encode(text || "").length;
   let messages = 0, tools = 0;
@@ -414,7 +416,10 @@ function contextSizes(item, docs, instructions) {
     if (m.role === "you" || m.role === "agent") messages += bytes(m.text);
   }
   const attachments = docs.filter(f => !f.image).reduce((n, file) => n + bytes(JSON.stringify(file)), 0);
-  return "UTF-8 bytes · Saved chat text " + messages.toLocaleString() + " · Tool outputs " + tools.toLocaleString() +
+  const localLine = parts.length === 4
+    ? "\nActive local window · System " + parts[1].toLocaleString() + " · Messages " + parts[2].toLocaleString() + " · Tool outputs " + parts[3].toLocaleString()
+    : "";
+  return "UTF-8 bytes · Saved chat text " + messages.toLocaleString() + " · Tool outputs " + tools.toLocaleString() + localLine +
     "\nNext prompt · Instruction prefix " + instructions.toLocaleString() + " · Text file records " + attachments.toLocaleString() +
     "\nExcludes images and provider overhead. Current token usage is shown separately.";
 }
@@ -964,7 +969,7 @@ window.receive = message => {
       if (here && !$("ctx").hidden) {
         const output = $("context-preview");
         output.previousElementSibling?.matches(".byte-counts") && output.previousElementSibling.remove();
-        output.before(el("p", { className: "byte-counts", textContent: contextSizes(chat(), files.get(idOf(chat())) || [], Number(message.data)) }));
+        output.before(el("p", { className: "byte-counts", textContent: contextSizes(chat(), files.get(idOf(chat())) || [], message.data) }));
       }
       break;
     case "contextPreview":

@@ -1076,7 +1076,7 @@ priv fn codex_tool(mut project: Project, mut run: Connection, item: std.json.Cur
                 let outcome_status = if state == "failed" || exit > 0 { "failed" }
                     else if state == "skipped" || state == "declined" { "skipped" }
                     else if exit == 0 { "passed" } else { "unknown" }
-                record_check(mut run, command, outcome_status)
+                record_check_output(mut run, command, outcome_status, output)
                 run.checks.push("$report\n")
             }
         }

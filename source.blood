@@ -478,12 +478,112 @@ priv fn remove_git_worktree(root: str, target: str) -> bool needs { std.sys.Proc
 priv struct CommandResult {
     command: str
     status: str
+    passed_tests: u64 = 0
+    failed_tests: u64 = 0
+    skipped_tests: u64 = 0
+    runner: str = ""
 }
 
-/// Record provider metadata only. Output text is never evidence of a test count.
+priv fn parse_u64_digits(text: str) -> Option<u64> {
+    let trimmed = text.trim()
+    if trimmed.is_empty() { return .None }
+    let value: u64 = 0
+    let seen = false
+    for i in 0..trimmed.len() {
+        let b = trimmed.byte(i)
+        if b < 48 || b > 57 { break }
+        value = value * 10 + (b - 48).to_u64()
+        seen = true
+    }
+    if seen { .Some(value) } else { .None }
+}
+
+priv fn parse_u64_before(line: str, suffix: str) -> Option<u64> {
+    let at = try { line.find(suffix)? } catch { std.NotFound { .. } => { return .None } }
+    let end = at
+    while end > 0 && line.byte(end - 1) == 32 { end -= 1 }
+    let start = end
+    while start > 0 && line.byte(start - 1) >= 48 && line.byte(start - 1) <= 57 { start -= 1 }
+    if start == end { return .None }
+    parse_u64_digits(line[start..end])
+}
+
+priv fn parse_u64_after(line: str, prefix: str) -> Option<u64> {
+    let at = try { line.find(prefix)? } catch { std.NotFound { .. } => { return .None } }
+    parse_u64_digits(line[at + prefix.len()..])
+}
+
+/// Only extract test counts when both the command and exact runner summary line match.
+priv fn parse_test_runner(command: str, output: str) -> CommandResult {
+    let entry = CommandResult { command: excerpt(command, 512), status: "" }
+    if output.is_empty() { return entry }
+    if command.contains("blood test") {
+        for raw in output.lines() {
+            let line = raw.trim()
+            if (line.starts_with("ok ") || line.starts_with("FAILED ")) && line.contains("passed=") && line.contains("failed=") {
+                entry.runner = "blood"
+                entry.passed_tests = parse_u64_after(line, "passed=") ?? 0
+                entry.failed_tests = parse_u64_after(line, "failed=") ?? 0
+                entry.skipped_tests = parse_u64_after(line, "skipped=") ?? 0
+                return entry
+            }
+        }
+    } else if command.contains("cargo test") {
+        for raw in output.lines() {
+            let line = raw.trim()
+            if line.starts_with("test result: ") && line.contains(" passed;") && line.contains(" failed;") {
+                entry.runner = "cargo"
+                entry.passed_tests = parse_u64_before(line, " passed;") ?? 0
+                entry.failed_tests = parse_u64_before(line, " failed;") ?? 0
+                entry.skipped_tests = parse_u64_before(line, " ignored;") ?? 0
+                return entry
+            }
+        }
+    } else if command.contains("pytest") {
+        for raw in output.lines() {
+            let line = raw.trim()
+            if line.starts_with("===") && line.ends_with("===") && (line.contains(" passed") || line.contains(" failed")) {
+                entry.runner = "pytest"
+                entry.passed_tests = parse_u64_before(line, " passed") ?? 0
+                entry.failed_tests = parse_u64_before(line, " failed") ?? 0
+                entry.skipped_tests = parse_u64_before(line, " skipped") ?? 0
+                return entry
+            }
+        }
+    } else if command.contains("unittest") {
+        let ran: u64 = 0
+        for raw in output.lines() {
+            let line = raw.trim()
+            if line.starts_with("Ran ") && line.contains(" test") {
+                ran = parse_u64_after(line, "Ran ") ?? 0
+            } else if ran > 0 && line == "OK" {
+                entry.runner = "unittest"
+                entry.passed_tests = ran
+                return entry
+            } else if ran > 0 && line.starts_with("FAILED (") {
+                let fails = (parse_u64_after(line, "failures=") ?? 0) + (parse_u64_after(line, "errors=") ?? 0)
+                let skips = parse_u64_after(line, "skipped=") ?? 0
+                entry.runner = "unittest"
+                entry.failed_tests = fails
+                entry.skipped_tests = skips
+                entry.passed_tests = if ran > fails + skips { ran - fails - skips } else { 0 }
+                return entry
+            }
+        }
+    }
+    entry
+}
+
+/// Record provider metadata only. Output text is only parsed for recognized test-runner summaries.
 priv fn record_check(mut run: Connection, command: str, status: str) {
+    record_check_output(mut run, command, status, "")
+}
+
+priv fn record_check_output(mut run: Connection, command: str, status: str, output: str) {
     if command.is_empty() || run.command_results.len() >= 100 { return }
-    run.command_results.push(CommandResult { command: excerpt(command, 512), status: status.clone() })
+    let entry = parse_test_runner(command, output)
+    entry.status = status.clone()
+    run.command_results.push(move entry)
 }
 
 @derive(Eq, std.Json)

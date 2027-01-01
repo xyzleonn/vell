@@ -1152,15 +1152,23 @@ Reason: $reason", options: [
     dispatch_local_model_step(mut app, index, binding)
 }
 
-/// Compare complete single-call rounds only. IDs change each round. Commands,
-/// batches and malformed arguments have ambiguous or shortened histories.
+/// Compare complete single-call rounds only. IDs change each round. Batches and
+/// malformed arguments have ambiguous histories; shell commands require identical
+/// non-zero exit codes and output.
+priv fn is_failing_tool_round(name: str, content: str) -> bool {
+    if name == "run_command" {
+        return content.starts_with("exit=") && !content.starts_with("exit=0\n") && content != "exit=0"
+    }
+    is_tool_error_result(content)
+}
+
 priv fn local_repeated_failure(messages: Vec<LocalMessage>) -> bool {
     let n = messages.len()
     if n < 6 || messages[n - 2].tool_calls.len() != 1 { return false }
     let call = messages[n - 2].tool_calls[0]
     let reason = messages[n - 1].content
-    if call.name == "run_command" || call.name == "delegate_agent" || call.arguments == "{}" ||
-       call.arguments.len() >= 3000 || reason.len() >= 4000 || !is_tool_error_result(reason) { return false }
+    if call.name == "delegate_agent" || call.arguments == "{}" ||
+       call.arguments.len() >= 3000 || reason.len() >= 4000 || !is_failing_tool_round(call.name, reason) { return false }
     for i in 0..3 {
         let at = n - 2 - i * 2
         if messages[at].role != "assistant" || messages[at].tool_calls.len() != 1 ||
@@ -1230,7 +1238,7 @@ priv fn on_local_tool_exit(mut app: App, index: u64, binding: ApiBinding, status
     let output = app.connections[index].local_tool_buf.clone()
     app.connections[index].local_tool_buf = ""
     app.connections[index].checks.push("$cmd (exit $status)\n")
-    record_check(mut app.connections[index], cmd, if status == "0" { "passed" } else { "failed" })
+    record_check_output(mut app.connections[index], cmd, if status == "0" { "passed" } else { "failed" }, output)
     let summary = "exit=$status\n${excerpt_ends(redact_export_text(output, ""), 8000)}"
     if status != "0" {
         app.connections[index].local_consecutive_errors += 1

@@ -15,9 +15,31 @@ test "local loop recognition requires three matching single-tool rounds and erro
     assert !local_repeated_failure(history)
     history[1].tool_call_id = "one"
     for msg in mut history {
-        if msg.role == "assistant" { msg.tool_calls[0].name = "run_command" }
+        if msg.role == "assistant" { msg.tool_calls[0].name = "delegate_agent" }
     }
     assert !local_repeated_failure(history)
+    for msg in mut history {
+        if msg.role == "assistant" { msg.tool_calls[0].name = "run_command" }
+        if msg.role == "tool" { msg.content = "exit=2\ncommand failed" }
+    }
+    assert local_repeated_failure(history)
+    history[5].content = "exit=0\nok"
+    assert !local_repeated_failure(history)
+}
+
+test "structured test runner counts only parse recognized runner summaries" {
+    let blood = parse_test_runner("blood test", "ok listed=0 picked=158 executed=158 passed=158 failed=0 skipped=1 refused=0")
+    assert blood.runner == "blood" && blood.passed_tests == 158 && blood.failed_tests == 0 && blood.skipped_tests == 1
+    let cargo = parse_test_runner("cargo test", "test result: FAILED. 12 passed; 2 failed; 1 ignored; 0 measured")
+    assert cargo.runner == "cargo" && cargo.passed_tests == 12 && cargo.failed_tests == 2 && cargo.skipped_tests == 1
+    let py = parse_test_runner("pytest -q", "=== 7 passed, 1 failed, 2 skipped in 0.4s ===")
+    assert py.runner == "pytest" && py.passed_tests == 7 && py.failed_tests == 1 && py.skipped_tests == 2
+    let uni = parse_test_runner("python3 -m unittest", "Ran 10 tests in 0.05s\n\nOK")
+    assert uni.runner == "unittest" && uni.passed_tests == 10 && uni.failed_tests == 0
+    let uni_fail = parse_test_runner("python3 -m unittest", "Ran 10 tests in 0.05s\n\nFAILED (failures=2, errors=1, skipped=1)")
+    assert uni_fail.runner == "unittest" && uni_fail.passed_tests == 6 && uni_fail.failed_tests == 3 && uni_fail.skipped_tests == 1
+    let echo = parse_test_runner("echo '10 passed'", "=== 10 passed ===")
+    assert echo.runner.is_empty() && echo.passed_tests == 0
 }
 
 test "local activity IDs distinguish batch entries and model steps" {
