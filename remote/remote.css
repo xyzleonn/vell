@@ -591,8 +591,28 @@ details.work > pre {
   border-top-color: var(--accent);
   animation: spin .85s linear infinite;
 }
+.working-row[data-phase="error"] .spinner { border-top-color: var(--yellow); }
+.working-row[data-phase="stopping"] .spinner, :root[data-still] .spinner { animation: none; }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 .working-time { margin-left: auto; color: var(--faint); font-variant-numeric: tabular-nums; }
+.work.has-error > summary { color: var(--red); }
+.recovery-bar {
+  max-width: 68ch;
+  width: 100%;
+  margin: 0 auto;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--raised);
+  border: 1px solid color-mix(in srgb, var(--red) 45%, var(--line));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+.recovery-bar > span { flex: 1 1 14rem; min-width: 0; }
 
 .approval-card {
   max-width: 68ch;

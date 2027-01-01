@@ -39,6 +39,8 @@
   const catalogs = new Map();
   const drafts = new Map();
   const pendingImages = new Map();
+  const deliveryOverrides = new Map();
+  let presence = null;
 
   const idOf = item => item?.id || item?.root || "";
   const chat = () => model.projects.find(item => idOf(item) === model.selected) || null;
@@ -167,12 +169,14 @@
     const secs = Math.max(0, Math.floor((performance.now() - work.from) / 1000));
     const mins = Math.floor(secs / 60);
     if (secs < 60) return `${secs}s`;
-    if (mins < 60) return `${mins}m`;
+    if (mins < 60) return `${mins}m ${String(secs % 60).padStart(2, "0")}s`;
     return `${Math.floor(mins / 60)}h ${mins % 60}m`;
   }
 
   setInterval(() => {
-    if (document.hidden || !hasTimedWork) return;
+    if (document.hidden) return;
+    if (presence && !$("working-row").hidden) paintPresence();
+    if (!hasTimedWork) return;
     for (const node of document.querySelectorAll("[data-timer]")) {
       const text = formatElapsed(works.get(node.dataset.timer));
       if (node.textContent !== text) node.textContent = text;
@@ -305,14 +309,65 @@
       if (message.role === "thinking" && model.prefs?.show_thinking === false) continue;
       const kind = kindOf(message.role);
       const last = out.at(-1);
-      if (kind === "work" && last?.kind === "work") last.items.push(message);
-      else out.push({ kind, message, text: message.text || "", items: kind === "work" ? [message] : null });
+      if (kind !== "work" || last?.kind !== "work" || message.turn_id !== last.message.turn_id) {
+        out.push({ kind, message, text: message.text || "", items: kind === "work" ? [] : null });
+      }
+      if (kind !== "work") continue;
+      const group = out.at(-1), id = message.command_id;
+      if (id && message.turn_id) {
+        const calls = group.calls ||= new Map();
+        if (message.step) calls.set(id, calls.has(id) ? -1 : group.items.length);
+        else if (message.tool_result && calls.get(id) >= 0) {
+          const index = calls.get(id);
+          group.items[index] = { ...group.items[index], result: message, tool_failed: message.tool_failed };
+          calls.set(id, -1);
+          continue;
+        }
+      }
+      group.items.push(message);
     }
     return out;
   }
 
+  function activitySummary(items) {
+    const counts = new Map();
+    let errors = 0;
+    for (const m of items) {
+      if (m.tool_failed) errors++;
+      if (!m.step) continue;
+      const type = { Reading: "read", Editing: "edit", Searching: "search", Running: "command" }[m.step.split(" ", 1)[0]] || "step";
+      counts.set(type, (counts.get(type) || 0) + 1);
+    }
+    const parts = [...counts].map(([type, n]) => `${n} ${type}${n === 1 ? "" : type === "search" ? "es" : "s"}`);
+    if (!parts.length) parts.push(items.some(m => m.role === "tool") ? "Tool output" : "Thinking");
+    if (errors) parts.push(`${errors} ${errors === 1 ? "error" : "errors"}`);
+    return parts.join(" · ");
+  }
+
+  function commandSummary(review) {
+    const results = review?.command_results || [];
+    if (!results.length) return "";
+    const parts = ["failed", "passed", "skipped", "unknown"].map(status => {
+      const n = results.filter(r => r.status === status).length;
+      return n ? `${n} ${status}` : "";
+    }).filter(Boolean);
+    const runners = results.filter(r => r.runner);
+    if (runners.length) {
+      const tp = runners.reduce((n, r) => n + (r.passed_tests || 0), 0);
+      const tf = runners.reduce((n, r) => n + (r.failed_tests || 0), 0);
+      const ts = runners.reduce((n, r) => n + (r.skipped_tests || 0), 0);
+      const counts = [tp ? `${tp} passed` : "", tf ? `${tf} failed` : "", ts ? `${ts} skipped` : ""].filter(Boolean);
+      if (counts.length) parts.push(`tests: ${counts.join(", ")}`);
+    }
+    return parts.join(" · ");
+  }
+
   function workBody(group) {
-    return group.items.map(m => (m.role === "thinking" ? "Thinking\n" : "") + String(m.text || "").trim()).join("\n\n");
+    return group.items.map(m => {
+      const head = m.role === "thinking" ? "Thinking" : (m.tool_failed ? `Failed · ${m.step || m.tool_result || "Output"}` : (m.step || m.tool_result || ""));
+      const body = [m.text, m.result?.text].filter(Boolean).join("\n").trim();
+      return head ? `${head}\n${body}` : body;
+    }).join("\n\n");
   }
 
   function drawGroup(group, old) {
@@ -325,8 +380,8 @@
     }
     const { node, kind } = group;
     if (kind === "work") {
-      const tools = group.items.filter(m => m.role === "tool").length;
-      const label = tools ? `${tools} ${tools === 1 ? "step" : "steps"}` : "Thinking";
+      const label = activitySummary(group.items);
+      node.classList.toggle("has-error", group.items.some(m => m.tool_failed));
       if (node.firstChild.textContent !== label) node.firstChild.textContent = label;
       const fill = () => {
         if (node.open) {
@@ -395,7 +450,13 @@
     const working = busy(item) && !item.waiting;
     drawWorkingRow(item, working);
     const work = works.get(idOf(item));
-    const over = busy(item) ? "" : work?.worked || "";
+    const review = item.turn_id && item.reviews?.find(r => r.id === item.turn_id);
+    const summaryBits = [
+      busy(item) ? "" : work?.worked || "",
+      !busy(item) && review?.files?.length ? `${review.files.length} ${review.files.length === 1 ? "file" : "files"} changed` : "",
+      !busy(item) && review ? commandSummary(review) : "",
+    ].filter(Boolean);
+    const over = summaryBits.join(" · ");
     if (over) {
       const note = footer || el("div", { className: "worked-note" });
       if (note.textContent !== over) note.textContent = over;
@@ -411,20 +472,55 @@
     $("jump-latest").hidden = stuck;
   }
 
+  function presencePhase(item, work, last) {
+    if (item.phase === "stopping") return ["stopping", "Stopping"];
+    if (work?.state === "working" && work.label && work.label !== "Working") return ["thinking", work.label];
+    const raw = item.messages?.at(-1);
+    const message = raw?.role === "thinking" ? raw : last?.kind === "work" ? last.items.at(-1) : last?.message;
+    if (message && (!item.turn_id || message.turn_id === item.turn_id)) {
+      if (message.tool_failed) return ["error", "Reviewing an error"];
+      if (message.tool_result || message.result) return ["reading", "Reviewing output"];
+      if (message.step) return ["tool", message.step];
+      if (message.role === "agent") return ["writing", "Writing"];
+    }
+    return ["thinking", item.plan_mode ? "Planning" : "Thinking"];
+  }
+
+  function paintPresence(now = performance.now()) {
+    if (!presence) return;
+    const { phase, label, since } = presence;
+    const quiet = Math.floor((now - since) / 1000);
+    let text = label;
+    if (phase !== "stopping" && quiet >= 30) {
+      const duration = quiet < 60 ? "30s" : `${Math.floor(quiet / 60)}m`;
+      text = `${label} · No new output for ${duration}+`;
+    }
+    if ($("working-text").textContent !== text) $("working-text").textContent = text;
+  }
+
   function drawWorkingRow(item, working) {
-    const row = $("working-row");
+    const row = $("working-row"), key = idOf(item);
     row.hidden = !working;
-    if (!working) return;
-    const work = works.get(idOf(item));
-    const last = groups.at(-1);
-    const step = last?.kind === "work" && last.items.at(-1);
-    const activeText = (work?.state === "working" && work.label !== "Working")
-      ? work.label
-      : (step?.role === "tool" && step.step) || (last?.kind === "agent" ? "Writing" : "Thinking");
-    $("working-text").textContent = activeText;
+    if (!working) {
+      presence = null;
+      delete $("working-time").dataset.timer;
+      $("working-time").textContent = "";
+      return;
+    }
+    const current = works.get(key);
+    const work = current?.turn_id && current.turn_id !== item.turn_id ? null : current;
+    const [phase, label] = presencePhase(item, work, groups.at(-1));
+    const count = item.messages?.length || 0;
+    const size = item.messages?.at(-1)?.text?.length || 0;
+    const same = presence?.key === key && presence.turn === item.turn_id;
+    if (!same || presence.phase !== phase || presence.label !== label || presence.count !== count || presence.size !== size) {
+      presence = { key, turn: item.turn_id, phase, label, count, size, since: performance.now() };
+    }
+    if (row.dataset.phase !== phase) row.dataset.phase = phase;
+    paintPresence();
     const timeEl = $("working-time");
     if (work?.timed) {
-      timeEl.dataset.timer = idOf(item);
+      timeEl.dataset.timer = key;
       timeEl.textContent = formatElapsed(work);
     } else {
       delete timeEl.dataset.timer;
@@ -435,6 +531,12 @@
   function streamChunk(key, role, text, used) {
     const item = model.projects.find(p => idOf(p) === key);
     if (!item || !text) return;
+    if (presence?.key === key) {
+      const now = performance.now();
+      const wasQuiet = now - presence.since >= 30000;
+      presence.since = now;
+      if (wasQuiet) paintPresence(now);
+    }
     item.messages ||= [];
     const last = item.messages.at(-1);
     if (last?.role === role && last.agent === item.provider) last.text += text;
@@ -539,6 +641,63 @@
     return catalogs.get(item.provider)?.options || [];
   }
 
+  function recoveryHint(item) {
+    const problem = item.messages?.findLast(m => m.turn_id === item.turn_id && ["error", "status"].includes(m.role) &&
+      /denied|permission|authenticat|unauthorized|forbidden|quota|rate.limit|too many requests|429|timeout|timed out|connection|network|offline/i.test(m.text))?.text || "";
+    if (/quota|rate.limit|too many requests|429/i.test(problem)) return "Usage limit · Check quota or wait for reset.";
+    if (/denied|permission|authenticat|unauthorized|forbidden/i.test(problem)) return "Access issue · Check sign-in and permissions.";
+    if (problem) return "Connection issue · Check network and provider.";
+    return "Turn failed · Review before retrying.";
+  }
+
+  function drawRecovery(item) {
+    const box = $("recovery-bar");
+    const retry = !item.queue_paused && !busy(item) && item.phase === "failed" && !item.recovery && item.failed_draft;
+    const paused = Boolean(item.queue_paused && item.queued?.length);
+    box.hidden = !item.recovery && !retry && !paused;
+    if (box.hidden) { box.replaceChildren(); return; }
+    const rows = [];
+    if (item.recovery || retry) {
+      rows.push(
+        el("span", { textContent: retry ? recoveryHint(item) : "Interrupted · Review before retrying." }),
+        el("button", {
+          type: "button",
+          className: "link-btn",
+          textContent: "Restore prompt",
+          onclick: () => {
+            $("input").value = item.recovery || retry;
+            drafts.set(idOf(item), $("input").value);
+            growInput();
+          },
+        }),
+        el("button", {
+          type: "button",
+          className: "link-btn",
+          textContent: "Dismiss",
+          onclick: () => {
+            if (retry) { box.hidden = true; return; }
+            send("dismissRecovery", { chat: idOf(item), data: item.recovery });
+          },
+        }),
+      );
+    }
+    if (paused) {
+      rows.push(el("button", {
+        type: "button",
+        className: "link-btn",
+        textContent: `Resume queue (${item.queued.length})`,
+        onclick: () => send("resumeQueue", { chat: idOf(item) }),
+      }));
+    }
+    box.replaceChildren(...rows);
+  }
+
+  function queueNext(item) {
+    const choice = deliveryOverrides.get(idOf(item));
+    const queue = choice && choice.turn === item.turn_id ? choice.queue : model.prefs?.queue_by_default;
+    return busy(item) && (!item.capabilities?.steer || Boolean(queue));
+  }
+
   function drawDock(item) {
     const isBusy = busy(item);
     $("stop-btn").hidden = !isBusy;
@@ -546,12 +705,21 @@
     $("plan-toggle").hidden = !can(item, "plan");
     $("plan-toggle").setAttribute("aria-pressed", String(Boolean(item.plan_mode)));
     $("attach-btn").hidden = !can(item, "images");
+    const delivery = $("delivery-btn");
+    delivery.hidden = !isBusy;
+    if (isBusy) {
+      const queue = queueNext(item);
+      delivery.disabled = !item.capabilities?.steer;
+      delivery.textContent = queue ? "Queue" : "Steer";
+      delivery.title = delivery.disabled ? "Sent after this turn" : queue ? "Switch to steering" : "Switch to queue";
+    }
 
     const catalog = currentCatalog(item);
     const chosenId = item.model || item.active_model || "";
     const found = catalog.find(o => o.id === chosenId);
     const label = [agentName(item.provider), found?.label || chosenId].filter(Boolean).join(" · ");
     $("model-label").textContent = label;
+    drawRecovery(item);
     drawQueue(item);
     drawChips();
   }
@@ -728,7 +896,7 @@
         attachment_chat: key,
       });
     }
-    act("prompt", { data, mode: model.prefs?.queue_by_default ? "queue" : "" });
+    act("prompt", { data, mode: queueNext(item) ? "queue" : "" });
     pendingImages.delete(key);
     drafts.set(key, "");
     $("input").value = "";
@@ -736,6 +904,13 @@
     drawChips();
     stuck = true;
     $("log").scrollTop = $("log").scrollHeight;
+  });
+
+  $("delivery-btn").addEventListener("click", () => {
+    const item = chat();
+    if (!item || !item.capabilities?.steer) return;
+    deliveryOverrides.set(idOf(item), { turn: item.turn_id, queue: !queueNext(item) });
+    drawDock(item);
   });
 
   /* Topbar & Sheet Actions */
