@@ -12,6 +12,13 @@ let swarmLauncherKey = "";
 let swarmRosterKey = "";
 const swarmIcons = { feature: "rocket", polish: "fast", audit: "shield" };
 
+function planModeHint(provider) {
+  if (provider === "antigravity") return "Read-only access is not guaranteed. Review permissions.";
+  if (provider === "claude") return "Review the plan before starting implementation";
+  if (provider === "codex") return "Request a read-only sandbox";
+  return "Disable file changes, commands and delegation in this chat";
+}
+
 function swarmOwner(item) {
   return item ? (item.parent || idOf(item)) : "";
 }
@@ -90,14 +97,54 @@ function drawSwarm() {
   if (!host || !item || $("rpanel").hidden || host.hidden) return;
   syncSwarmOwner(item);
   if (!host.querySelector(".swarm-launch-slot")) {
-    host.replaceChildren(...["head", "launch", "roster"].map(name => el("div", { className: `swarm-${name}-slot` })));
+    host.replaceChildren(...["head", "delegates", "launch", "roster"].map(name => el("div", { className: `swarm-${name}-slot` })));
     swarmLauncherKey = swarmRosterKey = "";
   }
   const chats = swarmChatsFor(item).map(p => ({ p, state: swarmState(p) }));
   // Without agents the panel is the form to start some.
   const open = !chats.length || swarmLauncherOpen;
   drawSwarmList(host, chats, open);
+  drawSwarmDelegates(host.querySelector(".swarm-delegates-slot"), item);
   drawSwarmLauncher(host.querySelector(".swarm-launch-slot"), item, open, chats.length > 0);
+}
+
+// Provider delegates run inside this chat. They have no independent stop or archive action.
+function drawSwarmDelegates(slot, item) {
+  const turn = JSON.stringify([idOf(item), item.turn_id]);
+  if (slot.dataset.turn !== turn) {
+    slot.replaceChildren();
+    slot.dataset.turn = turn;
+  }
+  const agents = (item.subagents || []).filter(a => a.turn_id && a.turn_id === item.turn_id);
+  if (!agents.length) { slot.replaceChildren(); return; }
+  if (!slot.firstChild) slot.append(el("section", { className: "panel-card" }, el("h3", { textContent: "Delegated in this turn" })));
+  const card = slot.firstChild;
+  const previous = new Map([...card.querySelectorAll("details")].map(node => [node.dataset.delegate, node]));
+  for (const agent of agents) {
+    let details = previous.get(agent.id);
+    if (!details) {
+      details = el("details", {}, el("summary"), el("p"), el("pre", { tabIndex: 0 }));
+      details.dataset.delegate = agent.id;
+      card.append(details);
+    }
+    previous.delete(agent.id);
+    const [summary, prompt, output] = details.children;
+    const label = agent.role + " · " + agent.status;
+    if (summary.textContent !== label) summary.textContent = label;
+    if (prompt.textContent !== agent.prompt) prompt.textContent = agent.prompt || "";
+    const text = agent.output || (agent.status === "running" ? "Waiting for a result…" : "No separate result reported.");
+    if (output.textContent !== text) output.textContent = text;
+  }
+  for (const node of previous.values()) node.remove();
+}
+
+function openSwarmDelegate(id) {
+  showPanel("swarm");
+  const target = [...$("swarm").querySelectorAll("[data-delegate]")].find(node => node.dataset.delegate === id);
+  if (!target) return;
+  target.open = true;
+  target.firstChild.focus();
+  target.scrollIntoView({ block: "nearest" });
 }
 
 function drawSwarmLauncher(slot, item, open, cancel) {
@@ -109,7 +156,7 @@ function drawSwarmLauncher(slot, item, open, cancel) {
   const catalog = swarmCatalogs.get(idOf(item)) || { squads: [], templates: [] };
   const modelRows = swarmModelRows(swarmProvider);
   // Built again only when its choices change, so typing and open menus survive state updates.
-  const key = JSON.stringify([swarmOwnerKey, swarmProvider, swarmModel, cancel, modelRows, (model.bindings || []).map(b => [b.id, b.label]), catalog.squads.map(s => s.id), catalog.templates.map(t => t.id)]);
+  const key = JSON.stringify([swarmOwnerKey, item.plan_mode, swarmProvider, swarmModel, cancel, modelRows, (model.bindings || []).map(b => [b.id, b.label]), catalog.squads.map(s => s.id), catalog.templates.map(t => t.id)]);
   if (key === swarmLauncherKey) return;
   swarmLauncherKey = key;
   const focused = slot.contains(document.activeElement) ? document.activeElement.id : "";
@@ -183,6 +230,7 @@ function drawSwarmLauncher(slot, item, open, cancel) {
   } },
     el("div", { className: "panel-box" }, task, el("div", { className: "panel-row" }, provider, which,
       ...(cancel ? [el("button", { type: "button", textContent: "Cancel", onclick: () => { swarmLauncherOpen = false; drawSwarm(); } })] : []), start)),
+    ...(item.plan_mode ? [el("p", { textContent: "New Swarm chats can change files. Plan mode only applies to this chat." })] : []),
     who,
     el("div", { className: "swarm-teams", role: "group", ariaLabel: "Teams" }, ...teams),
     el("div", { className: "swarm-role-list", role: "group", ariaLabel: "Agents" }, ...roles, own),

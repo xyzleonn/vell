@@ -12,25 +12,28 @@ const emptyPanel = (icon, title, text, ...actions) => el("div", { className: "pa
 /* Changes */
 let diffKey = "", wasBusy = false;
 const diffOpen = () => !$("rpanel").hidden && !$("diff").hidden;
-function filesOf(diff) {
+function filesOf(diff, scope = "turn") {
   const out = [];
   const lines = diff.split("\n");
   let file = null, header = false;
   const start = () => { file = { path: "", rows: [], add: 0, del: 0, state: "" }; out.push(file); };
-  const clean = text => text.replace(/^[ab]\//, "").replace(/ \((?:before|after)\)$/, "").replace(/\t.*$/, "");
+  // Snapshot paths are already project-relative. A real a/ or b/ folder must survive.
+  const clean = (text, snapshot = false) => snapshot
+    ? text.replace(/ \((before|after)\)$/, "") : text.replace(/^[ab]\//, "").replace(/\t.*$/, "");
   lines.forEach((row, i) => {
     if (row.startsWith("diff --git ")) { start(); header = true; file.path = clean(row.slice(row.lastIndexOf(" b/") + 1)); return; }
     if (row.startsWith("--- ") && lines[i + 1]?.startsWith("+++ ") && !(file && !header && inHunk(lines, i))) {
       if (!header) start();
       header = true;
-      const after = clean(lines[i + 1].slice(4));
-      file.path = after === "/dev/null" ? clean(row.slice(4)) : after;
+      const snapshot = lines[i + 2]?.startsWith("@@ line ");
+      const after = clean(lines[i + 1].slice(4), snapshot);
+      file.path = after === "/dev/null" ? clean(row.slice(4), snapshot) : after;
       if (after === "/dev/null") file.state = "Deleted";
       else if (clean(row.slice(4)) === "/dev/null") file.state = "New";
       return;
     }
     if (!file) return;
-    if (row.startsWith("@@")) { header = false; if (row.startsWith("@@ line ")) file.state = "New"; file.rows.push(["hunk", row]); return; }
+    if (row.startsWith("@@")) { header = false; if (scope === "uncommitted" && row.startsWith("@@ line ")) file.state = "New"; file.rows.push(["hunk", row]); return; }
     if (header && /^(new file|deleted file|rename from) /.test(row)) file.state = { n: "New", d: "Deleted", r: "Renamed" }[row[0]];
     if (header) { if (row.startsWith("Binary files")) file.rows.push(["hunk", "Binary file"]); return; }
     if (row.startsWith("+")) { file.add++; file.rows.push(["add", row]); }
@@ -53,30 +56,58 @@ function drawDiff(item, switched) {
   wasBusy = busy(item);
   if (!diffOpen()) return;
   if (switched || finished) act("gitDiff", { scope: $("scope").value });
-  const scope = $("scope").value, key = [idOf(item), scope, item.diff || ""].join("\0");
+  const scope = $("scope").value;
+  // Do not show the previous Git comparison or its commit action under a new scope.
+  const available = scope === "turn" || item.review_scope === scope;
+  const diff = scope === "turn" ? currentReview(item)?.diff : available ? item.diff : "";
+  const key = [idOf(item), scope, available, diff || ""].join("\0");
   if (key === diffKey) return;
   const same = diffKey.startsWith(idOf(item) + "\0");
-  const closed = new Set(same ? [...$("diff-files").querySelectorAll("details:not([open])")].map(node => node.dataset.path) : []);
+  const expanded = new Map(same ? [...$("diff-files").querySelectorAll("details")].map(node => [node.dataset.path, node.open]) : []);
   diffKey = key;
-  const list = filesOf(item.diff || "");
+  const list = filesOf(diff || "", scope);
+  $("diff-jump").hidden = list.length < 2;
+  $("diff-jump").onclick = () => menu($("diff-jump"), list.map((file, index) => ({
+    label: file.path, hint: "+" + file.add + " −" + file.del, run: () => {
+      if (key !== diffKey) return;
+      const row = $("diff-files").children[index];
+      row.open = true;
+      row.firstChild.focus({ preventScroll: true });
+      row.scrollIntoView({ block: "start" });
+    }
+  })), { name: "Jump to changed file", end: true });
   const total = list.reduce((sum, f) => [sum[0] + f.add, sum[1] + f.del], [0, 0]);
   $("commit").hidden = scope !== "uncommitted" || !list.length;
   $("diff-sum").textContent = list.length ? `${list.length} ${list.length === 1 ? "file" : "files"}, +${total[0]} −${total[1]}` : "";
   const top = same ? $("diff-files").scrollTop : 0;
   $("diff-files").replaceChildren(...(list.length ? list.map((file, i) => {
-    const rows = file.rows.slice(0, 1500).map(([kind, text]) => el("span", { className: kind, textContent: (kind === "hunk" ? hunkLabel(text) : text) || " " }));
-    if (file.rows.length > 1500) rows.push(el("span", { className: "hunk", textContent: `${file.rows.length - 1500} more lines` }));
-    const node = el("details", { className: "file", open: !closed.has(file.path) && (i < 12) },
+    const node = el("details", { className: "file", open: expanded.get(file.path) ?? (i < 12) },
       el("summary", { title: file.path }, el("span", { className: "path", textContent: file.path.split("/").pop() }),
         el("span", { className: "dir", textContent: file.path.split("/").slice(0, -1).join("/") }),
         ...(file.state ? [el("span", { className: "file-state", textContent: file.state })] : []),
         ...(file.add ? [el("span", { className: "plus", textContent: `+${file.add}` })] : []),
         ...(file.del ? [el("span", { className: "minus", textContent: `−${file.del}` })] : [])),
-      el("pre", { tabIndex: 0 }, el("code", {}, ...rows)));
+      el("pre", { tabIndex: 0 }));
+    const fill = () => {
+      const pre = node.lastChild;
+      if (!node.open) { pre.replaceChildren(); return; }
+      if (pre.firstChild) return;
+      const rows = file.rows.slice(0, 1500).map(([kind, text]) => el("span", { className: kind, textContent: (kind === "hunk" ? hunkLabel(text) : text) || " " }));
+      if (file.rows.length > 1500) rows.push(el("span", { className: "hunk", textContent: (file.rows.length - 1500) + " more lines" }));
+      pre.append(el("code", {}, ...rows));
+    };
+    node.ontoggle = fill;
+    if (node.open) fill();
     node.dataset.path = file.path;
     return node;
-  }) : [emptyPanel("changes", "No changes here.", noChanges[scope])]));
+  }) : [available ? emptyPanel("changes", "No changes here.", noChanges[scope])
+    : emptyPanel("changes", "Waiting for Git comparison", "If the comparison fails, check the repository and selected branch.")]));
   $("diff-files").scrollTop = top;
+}
+function showDiffScope(scope) {
+  $("scope").value = scope;
+  if (diffOpen()) $("scope").dispatchEvent(new Event("change"));
+  else showDiff(true);
 }
 function showDiff(open = !diffOpen()) {
   if (open) showPanel("diff"); else if (diffOpen()) showPanel(null);
@@ -373,12 +404,45 @@ $("serve").onsubmit = event => {
 };
 
 /* Context */
+// Exact UTF-8 lengths of visible text. Provider history and tokenization can differ.
+function contextSizes(item, docs, instructions) {
+  const encoder = new TextEncoder();
+  const bytes = text => encoder.encode(text || "").length;
+  let messages = 0, tools = 0;
+  for (const m of item.messages || []) {
+    if (m.role === "tool" && !m.step) tools += bytes(m.text);
+    if (m.role === "you" || m.role === "agent") messages += bytes(m.text);
+  }
+  const attachments = docs.filter(f => !f.image).reduce((n, file) => n + bytes(JSON.stringify(file)), 0);
+  return "UTF-8 bytes · Saved chat text " + messages.toLocaleString() + " · Tool outputs " + tools.toLocaleString() +
+    "\nNext prompt · Instruction prefix " + instructions.toLocaleString() + " · Text file records " + attachments.toLocaleString() +
+    "\nExcludes images and provider overhead. Current token usage is shown separately.";
+}
+
 let contextKey = "";
+function recentUsage(turns) {
+  const list = el("article", { className: "panel-card recent-usage" },
+    el("h3", { textContent: "Recent turns" }),
+    el("p", { textContent: "Input and output per turn. Cached tokens are part of input. ≈ means estimated." }));
+  for (const turn of turns.slice().reverse()) {
+    const values = [turn.input.toLocaleString() + " in", turn.output.toLocaleString() + " out"];
+    if (turn.cached) values.push(turn.cached.toLocaleString() + " cached");
+    const button = el("button", { type: "button", title: turn.title, onclick: () => {
+      showPanel("timeline");
+      const row = [...$("timeline").children].find(n => n.dataset.turn === turn.id);
+      if (row) { row.open = true; row.firstChild.focus(); row.scrollIntoView({ block: "start" }); }
+    } }, el("span", { textContent: line(turn.title) }), el("small", { textContent: (turn.estimated ? "≈ " : "") + values.join(" · ") }));
+    list.append(button);
+  }
+  return list;
+}
+
 function drawContext() {
   const item = chat();
   if (!item) return;
   const meter = meters.get(idOf(item)), attached = files.get(idOf(item)) || [];
-  const key = JSON.stringify([idOf(item), meter, homeOf(item).memory, attached.map(file => file.name), busy(item), can(item, "compact")]);
+  const recent = (item.timeline || []).slice(-3);
+  const key = JSON.stringify([idOf(item), meter, recent, homeOf(item).memory, attached.map(file => file.name), busy(item), can(item, "compact")]);
   if (key === contextKey) return;
   contextKey = key;
   const preview = $("context-preview");
@@ -395,6 +459,7 @@ function drawContext() {
       el("div", { className: "ctx-fill" }, el("strong", { textContent: `${meter.pct}% full` }), el("span", { textContent: `${meter.text}, ${meter.free}` })),
       el("div", { className: "track " + meter.level }, el("i", { style: `width:${Math.max(meter.pct, 1)}%` })),
       el("dl", {}, ...meter.rows.map(row => el("div", {}, el("dt", { textContent: row.label }), el("dd", { textContent: row.value })))))] : []),
+    ...(recent.length ? [recentUsage(recent)] : []),
     el("div", { className: "ctx-cards" },
       card("Project memory", homeOf(item).memory || "Things every chat in this project should know. Nothing written yet.", link("Edit memory", () => openMemory(homeOf(item)))),
       card("Always sent along", "Your own rules, for every new chat in every project.",
@@ -543,6 +608,7 @@ function actions() {
     add("Project memory", () => openMemory(home));
     add("Prompt templates", openPrompts);
     add("Agent timeline", () => showPanel("timeline"));
+    if (item.timeline?.length) add("Resume from last turn", resumeChat);
     add("Swarm", () => showPanel("swarm"));
     add("Chat chapters", openChapters);
     add("Create chat folder", () => addFolder(home));
@@ -776,6 +842,12 @@ document.addEventListener("keydown", event => {
   if (event.key === "Escape" && !$("meter-more").hidden) { openMeter(false); $("input").focus(); return; }
   if (event.key === "Escape" && !$("effort-pop").hidden) { toggleEffort(false); $("input").focus(); return; }
   if (event.key === "Escape" && !$("picker").hidden) { togglePicker(false); $("input").focus(); return; }
+  if (event.key === "Escape" && event.target === $("input") && !event.isComposing && !event.repeat &&
+      !event.defaultPrevented && !document.querySelector(":popover-open") && busy(chat()) && !approval && voice === "idle") {
+    event.preventDefault();
+    $("stop").click();
+    return;
+  }
   // Option alone types characters on macOS, even dead keys such as ~, so answering needs Command as well.
   if (event.altKey && (macKeys ? event.metaKey : !mod) && approval && !$("rpanel").contains(event.target)) {
     const buttons = [...$("approval").querySelectorAll("div button")];
@@ -888,6 +960,13 @@ window.receive = message => {
     // Comes right before every state and belongs to it.
     case "inbox": inbox = data(); updatePanelBadges(); break;
     case "committed": if ($("commit-text").value.trim() === message.data) $("commit-text").value = ""; break;
+    case "contextBytes":
+      if (here && !$("ctx").hidden) {
+        const output = $("context-preview");
+        output.previousElementSibling?.matches(".byte-counts") && output.previousElementSibling.remove();
+        output.before(el("p", { className: "byte-counts", textContent: contextSizes(chat(), files.get(idOf(chat())) || [], Number(message.data)) }));
+      }
+      break;
     case "contextPreview":
       if (here && !$("ctx").hidden) $("context-preview").textContent = message.data || "Empty prompt";
       break;
@@ -977,6 +1056,7 @@ window.receive = message => {
         $("web-agent").replaceChildren(svg("bot"), "Agent");
       }
       applyPrefs(); drawLog(); if ($("settings").open) drawSettings(); if (!$("split-chat").hidden) drawSplitLog(); break;
+    case "commandOutput": if (here) commandOutput(message.tab, message.data); break;
     case "chunk": stream(message.key, "agent", message.data, message.tab); break;
     case "thinking": stream(message.key, "thinking", message.data); break;
     case "approval": if (!message.key || here) drawApproval(data()); break;
@@ -1077,7 +1157,9 @@ $("split-form").onsubmit = event => {
   const data = $("split-input").value.trim();
   if (!data || !splitKey || splitKey === model.selected) return;
   if (new TextEncoder().encode(data).length > 60000) { notice("Shorten the message before sending."); return; }
-  send("prompt", { chat: splitKey, data, mode: model.prefs.queue_by_default ? "queue" : "" });
+  const target = model.projects.find(p => idOf(p) === splitKey);
+  if (!target) return;
+  deliverPrompt(target, data);
   splitDrafts.delete(splitKey);
   $("split-input").value = "";
 };
@@ -1105,6 +1187,10 @@ function drawSplit() {
   }
   if (choice.value !== splitKey) choice.value = splitKey;
   $("swap-chat").disabled = choice.disabled = $("split-form").hidden = !splitKey;
+  const target = others.find(p => idOf(p) === splitKey);
+  const sendButton = $("split-form").querySelector("button");
+  sendButton.textContent = !busy(target) ? "Send" : queueNext(target) ? "Queue" : "Steer";
+  sendButton.title = !busy(target) ? "Send message" : queueNext(target) ? "Send after this turn" : "Steer if available, otherwise queue";
   if (splitShown !== splitKey) $("split-input").value = splitDrafts.get(splitKey) || "";
   drawSplitLog();
 }
@@ -1116,7 +1202,10 @@ function drawSplitLog(streaming = false) {
   const follow = changed || log.scrollHeight - log.clientHeight - log.scrollTop < 80;
   if (streaming && !changed && updateAnswer(item, splitGroups, log, follow, false)) return;
   const next = groupsOf(item);
-  next.forEach((group, i) => drawGroup(group, splitGroups[i], false, item.root, idOf(item)));
+  next.forEach((group, i) => {
+    group.active = busy(item) && !item.waiting && i === next.length - 1;
+    drawGroup(group, splitGroups[i], false, item.root, idOf(item));
+  });
   if (changed || !next.length || next.length !== splitGroups.length || next.some((g, i) => g.node !== splitGroups[i]?.node)) {
     log.replaceChildren(...next.map(g => g.node));
     if (!next.length) log.append(emptyPanel("chat", "Nothing here yet", "Write the first message for this chat below."));

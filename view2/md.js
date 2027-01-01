@@ -69,7 +69,7 @@ function paintCode(node, text) {
 }
 
 const blockStart = /^(?:\s*```|#{1,6}\s|\s*[-*+]\s+|\s*\d+[.)]\s+|>|\s*\|.*\|\s*$|(?:---+|\*\*\*+)\s*$)/;
-function blocksOf(text) {
+function blocksOf(text, streaming = false) {
   const lines = text.split("\n");
   const blocks = [];
   const take = test => { const out = []; while (i < lines.length && test(lines[i])) out.push(lines[i++]); return out; };
@@ -82,9 +82,10 @@ function blocksOf(text) {
       i++;
       const body = take(next => !/^\s*```\s*$/.test(next));
       const lang = line.slice(m[0].length).trim().toLowerCase();
-      const complete = i < lines.length && ["html", "svg"].includes(lang);
+      const kind = i >= lines.length ? (streaming ? "open-code" : "code")
+        : ["html", "svg"].includes(lang) ? lang : "code";
       i++;
-      blocks.push([complete ? lang : "code", body.map(row => row.startsWith(m[1]) ? row.slice(m[1].length) : row).join("\n")]);
+      blocks.push([kind, body.map(row => row.startsWith(m[1]) ? row.slice(m[1].length) : row).join("\n")]);
     } else if ((m = line.match(/^(#{1,6})\s+(.*)$/))) { i++; blocks.push([m[1].length < 3 ? "h3" : "h4", m[2]]); }
     else if (/^(?:---+|\*\*\*+)\s*$/.test(line)) { i++; blocks.push(["hr", ""]); }
     else if (line.startsWith(">")) blocks.push(["blockquote", take(next => next.startsWith(">")).map(row => row.replace(/^>\s?/, "")).join("\n")]);
@@ -110,11 +111,12 @@ function buildBlock([kind, text], ownerRoot, chatKey, artifacts) {
     if (artifacts) return artifactCard("Preview." + kind, text);
     kind = "code";
   }
-  if (kind === "code") {
+  if (kind === "code" || kind === "open-code") {
     const code = el("code");
-    paintCode(code, text);
+    if (kind === "open-code") code.textContent = text;
+    else paintCode(code, text);
     return el("div", { className: "code" }, el("pre", { tabIndex: 0 }, code),
-      el("button", { type: "button", textContent: "Copy", onclick: () => { send("copy", { data: text }); notice("Copied"); } }));
+      el("button", { type: "button", textContent: "Copy", title: "Copy code", onclick: e => copyContent(e.currentTarget, code.textContent) }));
   }
   if (kind === "ul" || kind === "ol") return el(kind, {}, ...text.split("\n").map(item => inline(el("li"), item, ownerRoot, chatKey, artifacts)));
   if (kind === "table") {
@@ -128,12 +130,21 @@ function buildBlock([kind, text], ownerRoot, chatKey, artifacts) {
 
 /* Only blocks that changed are rebuilt, so a streaming answer never redraws itself. */
 const drawn = new WeakMap();
-function markdown(node, text, artifacts = false, ownerRoot = chat()?.root, chatKey = "") {
+function markdown(node, text, artifacts = false, ownerRoot = chat()?.root, chatKey = "", streaming = false) {
   const before = drawn.get(node) || [];
-  const blocks = blocksOf(text);
+  const blocks = blocksOf(text, streaming);
   blocks.forEach((block, i) => {
     const old = before[i];
     if (old && old[0] === block[0] && old[1] === block[1]) { block[2] = old[2]; return; }
+    // Keep the focused scroll container while the fence grows. Highlight once at close.
+    if (old?.[0] === "open-code" && (block[0] === "open-code" || block[0] === "code")) {
+      block[2] = old[2];
+      const code = block[2].querySelector("code");
+      if (block[0] === "code") paintCode(code, block[1]);
+      else if (code.firstChild && block[1].startsWith(old[1])) code.firstChild.appendData(block[1].slice(old[1].length));
+      else code.textContent = block[1];
+      return;
+    }
     block[2] = buildBlock(block, ownerRoot, chatKey, artifacts);
     if (old) old[2].replaceWith(block[2]); else node.append(block[2]);
   });

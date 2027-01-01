@@ -52,17 +52,68 @@ function branchTree(item) {
   return el("nav", { className: "branch-tree", ariaLabel: "Conversation tree" },
     el("strong", { textContent: "Conversation tree" }), el("ul", {}, row(root)));
 }
+// Keep large outputs and snapshots out of the DOM until the reader opens them.
+function timelineDetail(summary, content, open = false) {
+  const box = el("details", { open }, summary);
+  const fill = () => {
+    if (!box.open) box.querySelector("pre")?.remove();
+    else if (!box.querySelector("pre")) box.append(el("pre", { tabIndex: 0, textContent: content() }));
+  };
+  box.ontoggle = fill;
+  if (open) fill();
+  return box;
+}
+
+function resumeCard(item) {
+  const turn = item.timeline?.at(-1);
+  if (!turn) return null;
+  const answer = item.messages.findLast(m => m.turn_id === turn.id && m.role === "agent");
+  const review = item.reviews.find(r => r.id === turn.id);
+  const task = item.turn_id === turn.id && item.tasks?.find(t => t.status !== "completed");
+  const label = { failed: "Last turn failed", cancelled: "Last turn stopped" }[turn.outcome] || "Last completed turn";
+  const card = el("article", { className: "panel-card resume-turn" },
+    el("strong", { textContent: label }), el("p", { textContent: line(turn.title) }));
+  if (answer) card.append(el("p", { className: "resume-answer", textContent: answer.text.trim().slice(0, 360) }));
+  if (task) card.append(el("p", { textContent: "Unfinished · " + line(task.text) }));
+  const actions = el("div", { className: "resume-actions" });
+  if (answer) actions.append(panelButton("Go to answer", "chat", () => {
+    const group = groups.findLast(g => g.kind === "agent" && g.message.turn_id === turn.id && g.message.text === answer.text);
+    if (!group) { notice("This answer is no longer in the conversation."); return; }
+    if (overlayPanel.matches) showPanel(null);
+    group.node.tabIndex = -1;
+    group.node.focus({ preventScroll: true });
+    group.node.scrollIntoView({ block: "start" });
+    stuck = nearEnd();
+    $("latest").hidden = stuck;
+  }));
+  if (review?.files.length && item.turn_id === turn.id && !busy(item) && !undone.has(turn.id)) {
+    actions.append(panelButton("Review changes", "changes", () => showDiffScope("turn")));
+  }
+  if (actions.childElementCount) card.append(actions);
+  return card;
+}
+
+function resumeChat() {
+  showPanel("timeline");
+  $("timeline").scrollTop = 0;
+  $("timeline").querySelector(".resume-actions button, summary")?.focus({ preventScroll: true });
+}
+
 let timelineKey = "";
 function drawTimeline() {
   const item = chat();
   if (!item) return;
   const box = $("timeline"), key = idOf(item);
-  const nextKey = JSON.stringify([key, model.prefs.show_thinking, item.branched_from, item.timeline, item.reviews.map(r => [r.id, r.files.length]), item.messages.length, item.messages.at(-1)?.text?.length, model.projects.map(p => [idOf(p), p.branch_source, nameOf(p)])]);
+  const nextKey = JSON.stringify([key, model.prefs.show_thinking, item.branched_from, item.timeline, item.turn_id, busy(item), item.tasks, undone.has(item.turn_id), item.reviews.map(r => [r.id, r.files.length]), item.messages.length, item.messages.at(-1)?.text?.length, model.projects.map(p => [idOf(p), p.branch_source, nameOf(p)])]);
   if (timelineKey === nextKey) return;
   timelineKey = nextKey;
-  const expanded = new Set([...box.querySelectorAll("details[open]")].map(node => node.dataset.turn));
+  const sameChat = box.dataset.chat === key;
+  const expanded = new Set(sameChat ? [...box.querySelectorAll("details[open][data-turn]")].map(node => node.dataset.turn) : []);
+  const opened = new Set(sameChat ? [...box.querySelectorAll("details[open][data-entry]")].map(node => node.dataset.entry) : []);
   const known = new Set(box.dataset.chat === key ? [...box.querySelectorAll("[data-turn]")].map(node => node.dataset.turn) : []);
   const rows = [panelHead("Timeline", "Every message in this chat and what the agent did, newest first.")];
+  const resume = resumeCard(item);
+  if (resume) rows.push(resume);
   const tree = branchTree(item);
   if (tree) rows.push(tree);
   else if (item.branched_from) rows.push(el("p", { textContent: "Branched from " + item.branched_from }));
@@ -90,14 +141,32 @@ function drawTimeline() {
         (turn.estimated ? "≈ " : "") + turn.input.toLocaleString() + " in / " + turn.output.toLocaleString() + " out tokens"].filter(Boolean).join(" · ") }));
       if (turn.route) node.append(el("p", { textContent: turn.route }));
     }
-    for (const at of indices) {
-      const m = item.messages[at];
-      node.append(el("div", { className: "timeline-event" },
-        el("details", {}, el("summary", {}, el("b", { textContent: { you: "You", agent: agentName(turn?.provider || item.provider), tool: "Action", thinking: "Thinking" }[m.role] || "Vell" }), line(m.text)), el("pre", { textContent: m.text })), branchButton(item, at)));
-    }
     for (const decision of turn?.decisions || []) node.append(el("p", { textContent: "Decision · " + decision }));
-    if (review?.files.length) node.append(el("details", {}, el("summary", { textContent: "Changed files · " + review.files.length }),
-      el("pre", { textContent: review.files.join("\n") + "\n" + review.diff })));
+    const events = el("div", { className: "turn-events" });
+    node.append(events);
+    const fill = () => {
+      if (!node.open) { events.replaceChildren(); return; }
+      if (events.childElementCount) return;
+      const detail = (key, summary, content) => {
+        const entry = id + "/" + key;
+        const row = timelineDetail(summary, content, opened.has(entry));
+        row.dataset.entry = entry;
+        return row;
+      };
+      if (review?.files.length) {
+        events.append(detail("diff", el("summary", { textContent: "Changed files · " + review.files.length }),
+          () => [review.coverage, review.files.join("\n"), review.diff].filter(Boolean).join("\n\n")));
+      }
+      if (review?.checks?.trim()) events.append(detail("checks", el("summary", { textContent: commandSummary(review) }), () => review.checks));
+      for (const at of indices) {
+        const m = item.messages[at];
+        const role = { you: "You", agent: agentName(turn?.provider || item.provider), tool: m.tool_failed ? "Failed" : "Action", thinking: "Thinking" }[m.role] || "Vell";
+        const summary = el("summary", {}, el("b", { textContent: role }), m.step || m.tool_result || line(m.text));
+        events.append(el("div", { className: "timeline-event" }, detail(at, summary, () => m.text), branchButton(item, at)));
+      }
+    };
+    node.ontoggle = fill;
+    if (node.open) fill();
     rows.push(node);
   }
   if (!ids.length) rows.push(emptyPanel("clock", "Nothing happened yet", "Send a message and each step the agent takes is listed here."));
@@ -105,24 +174,38 @@ function drawTimeline() {
   box.replaceChildren(...rows);
 }
 
+function recoveryHint(item) {
+  const problem = item.messages?.findLast(m => m.turn_id === item.turn_id && ["error", "status"].includes(m.role) &&
+    /denied|permission|authenticat|unauthorized|forbidden|quota|rate.limit|too many requests|429|timeout|timed out|connection|network|offline/i.test(m.text))?.text || "";
+  if (/quota|rate.limit|too many requests|429/i.test(problem)) return "Usage limit · Check quota or wait for the limit to reset.";
+  if (/denied|permission|authenticat|unauthorized|forbidden/i.test(problem)) return "Access issue · Check sign-in and project permissions.";
+  if (problem) return "Connection issue · Check network and provider availability.";
+  return "Turn failed · Review before retrying.";
+}
+
 let recoveryKey = "";
 function drawRecovery(item) {
   const box = $("recovery");
+  const retry = !item.queue_paused && !busy(item) && item.phase === "failed" && !item.recovery && item.failed_draft;
   const paused = item.queue_paused && item.queued.length;
-  const nextKey = JSON.stringify([idOf(item), item.recovery || "", paused ? item.queued.length : 0]);
+  const hint = retry ? recoveryHint(item) : "";
+  const nextKey = JSON.stringify([idOf(item), item.turn_id, item.recovery || "", hint, retry, paused ? item.queued.length : 0]);
   if (recoveryKey === nextKey) return;
   recoveryKey = nextKey;
-  box.hidden = !item.recovery && !paused;
+  box.hidden = !item.recovery && !retry && !paused;
   if (box.hidden) return;
   const rows = [];
-  if (item.recovery) {
-    rows.push(el("span", { textContent: "Interrupted · Check changes before retrying." }),
-      el("button", { textContent: "Review", onclick: () => showPanel("diff") }),
+  if (item.recovery || retry) {
+    rows.push(el("span", { textContent: retry ? hint : "Interrupted · Check changes before retrying." }),
+      el("button", { textContent: "Review", onclick: () => showDiffScope("uncommitted") }),
       el("button", { textContent: "Restore prompt", onclick: async () => {
         if ($("input").value.trim() && !await ask({ title: "Replace the current draft?", action: "Replace" })) return;
-        if (model.selected === idOf(item)) { setInput(item.recovery); saveDraft(); }
+        if (model.selected === idOf(item)) { setInput(item.recovery || retry); saveDraft(); }
       } }),
-      el("button", { textContent: "Dismiss", onclick: () => send("dismissRecovery", { chat: idOf(item), data: item.recovery }) }));
+      el("button", { textContent: "Dismiss", onclick: () => {
+        if (retry) { box.hidden = true; return; }
+        send("dismissRecovery", { chat: idOf(item), data: item.recovery });
+      } }));
   }
   if (paused) rows.push(el("button", { className: "outline", textContent: "Resume queue (" + item.queued.length + ")", onclick: () => send("resumeQueue", { chat: idOf(item) }) }));
   box.replaceChildren(...rows);

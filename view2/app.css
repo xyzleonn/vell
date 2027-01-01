@@ -221,8 +221,11 @@ svg.line[data-tint]:not([data-tint=""]) { color: var(--tint) !important; }
 .error { color: var(--red); white-space: pre-wrap; overflow-wrap: anywhere; }
 .agent { overflow-wrap: anywhere; line-height: 1.7; }
 .agent > * + * { margin-top: var(--s6); }
-.agent h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; margin-top: var(--s12); }
+.agent h3 { font-size: 1.0625rem; font-weight: 600; line-height: 1.4; margin-top: var(--s12); }
 .agent h4 { font-size: .9375rem; font-weight: 600; margin-top: var(--s10); }
+.agent :is(h3, h4) + * { margin-top: var(--s3); }
+#log > .work:has(+ .agent), #log > .agent:has(+ .work) { margin-bottom: var(--s5); }
+#log > .agent + .you { margin-top: var(--s12); }
 .agent > :first-child { margin-top: 0; }
 .agent p { white-space: pre-wrap; }
 .agent ul, .agent ol { padding-left: var(--s10); }
@@ -259,8 +262,16 @@ details[open] > summary::before { transform: rotate(45deg); }
 /* Composer */
 #composer { position: relative; border: var(--frame-width) solid var(--line); border-radius: var(--radius); background: var(--raised); }
 #composer:focus-within { border-color: var(--strong); }
-/* A narrow box keeps the Mode icon and drops its words, so the row still fits. */
+/* While working, leave room for steering, stop and the context indicator. */
 #composer { container-type: inline-size; }
+@container (min-width: 28rem) and (max-width: 38rem) {
+  #composer > .row { gap: var(--s1); }
+  #composer #picker-toggle { flex: 1 1 4rem; }
+  #composer > .row > .gap { flex: 0; }
+  #composer > .row:has(#delivery:not([hidden])) { flex-wrap: wrap; justify-content: flex-end; }
+  #composer > .row:has(#delivery:not([hidden])) > .gap { flex: 0 0 100%; }
+  #composer > .row:has(#delivery:not([hidden])) #context { margin-right: auto; position: static; }
+}
 @container (max-width: 28rem) {
   #composer > .row { flex-wrap: wrap; justify-content: flex-end; gap: var(--s1); }
   #composer #picker-toggle { flex: 1 1 5rem; text-align: left; }
@@ -269,8 +280,11 @@ details[open] > summary::before { transform: rotate(45deg); }
   #composer #effort-row, #composer #context { position: static; }
   #composer :is(#meter-more, #effort-pop) { max-width: 100%; }
 }
-#input { display: block; width: 100%; max-height: 14rem; padding: var(--s7) var(--s8) var(--s2); border: 0; outline: 0; resize: none; background: none; }
+#input { display: block; width: 100%; max-height: 14rem; padding: var(--s5) var(--s7) var(--s1); border: 0; outline: 0; resize: none; background: none; }
 #composer .row { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4) var(--s4); }
+#composer > .row { padding-block: var(--s2) var(--s3); }
+:root[data-compact] #composer > .row { padding-block: var(--s1) var(--s2); }
+:root[data-compact] #input { padding-top: var(--s3); min-height: calc(1lh + var(--s3) + var(--s1)); }
 #picker-toggle { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0 var(--s4); color: var(--muted); font-size: .875rem; }
 #picker-toggle:hover, #picker-toggle[aria-expanded="true"] { color: var(--text); }
 .gap { flex: 1; }
@@ -283,7 +297,7 @@ details[open] > summary::before { transform: rotate(45deg); }
 /* What the agent is doing, right above the message box */
 #think { display: flex; align-items: center; gap: var(--s5); padding: 0 var(--s6) var(--s5); font-size: .875rem; color: var(--muted); animation: appear .25s ease-out; }
 #think-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#think-time { color: var(--faint); font-variant-numeric: tabular-nums; }
+#think-time { flex: none; white-space: nowrap; color: var(--faint); font-variant-numeric: tabular-nums; }
 .grid { flex: none; display: grid; grid-template-columns: repeat(3, 4px); gap: var(--s1); }
 .grid i { width: 4px; height: 4px; border-radius: 1.5px; background: var(--text); opacity: .18; animation: think 1.5s ease-in-out infinite; }
 .grid i:nth-child(2), .grid i:nth-child(4) { animation-delay: .12s; }
@@ -1310,7 +1324,7 @@ svg.logo { fill: currentColor; stroke: none; fill-rule: evenodd; }
 .artifact.expanded :is(iframe,video,img) { height: 100%; max-height: none; }
 .artifact-stage .artifact-zoom { display: block; height: auto; width: 100%; padding: 0; cursor: zoom-in; }
 .artifact-stage .artifact-zoom.actual, .artifact-stage .artifact-zoom.actual img { width: auto; height: auto; max-width: none; max-height: none; cursor: zoom-out; }
-#input { field-sizing: content; min-height: calc(1lh + var(--s7) + var(--s2)); }
+#input { field-sizing: content; min-height: calc(1lh + var(--s5) + var(--s1)); }
 #archive-choice { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s3); padding: var(--s4); background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); }
 #archive-choice span { flex: 1 1 12rem; }
 button.link { display: inline; padding: 0; height: auto; white-space: normal; overflow-wrap: anywhere; text-align: inherit; }
@@ -1419,3 +1433,71 @@ button.link:hover { text-decoration: underline; }
 .remote-steps b { color: var(--text); font-weight: 500; }
 .remote-cmd { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); margin-top: var(--s2); padding: var(--s3) var(--s4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
 .remote-cmd code { border: 0; padding: 0; background: none; overflow-x: auto; white-space: nowrap; }
+
+/* Conversation activity uses the same gutter and disclosure controls as the log. */
+.activity-list { margin: var(--s3) 0 0 var(--s2); border-left: 1px solid var(--line); padding-left: var(--s6); }
+.activity-row { display: flex; align-items: baseline; gap: var(--s4); min-width: 0; }
+.activity-row details { position: relative; flex: 1; min-width: 0; }
+.activity-row summary, .turn-evidence summary, #delegates summary { line-height: 1.85; }
+.activity-row summary svg { width: .875rem; height: .875rem; vertical-align: -.125rem; margin-right: var(--s4); }
+.activity-row summary code { font: .8125rem var(--mono); color: var(--muted); margin-left: var(--s5); }
+.activity-row button { flex: none; font-size: .8125rem; }
+.activity-row.failed summary, .work.has-error > summary { color: var(--red); }
+.activity-row pre { color: var(--muted); margin: var(--s2) 0 var(--s5); }
+.turn-evidence { flex-basis: 100%; min-width: 0; }
+.turn-evidence small { display: block; font-size: .75rem; overflow-wrap: anywhere; }
+.turn-evidence pre { font: .8125rem/1.55 var(--mono); max-height: 16rem; overflow: auto; margin: var(--s3) 0; padding: var(--s5); background: var(--raised); border-radius: var(--radius); }
+#busy .turn-evidence button { max-width: 100%; height: auto; min-height: 1.625rem; overflow-wrap: anywhere; text-align: left; }
+#delivery, #delegates { font-size: .8125rem; color: var(--muted); padding: 0 var(--s4); }
+#delivery { flex: none; }
+#delivery:hover:not(:disabled) { color: var(--text); background: var(--hover); }
+.swarm-delegates-slot details { min-width: 0; overflow-wrap: anywhere; }
+.swarm-delegates-slot pre { white-space: pre-wrap; overflow: auto; max-height: 16rem; font: .8125rem/1.5 var(--mono); }
+#delegates button.link { min-width: 0; display: flex; }
+#delegates { max-height: 8rem; overflow: auto; }
+#delegates div { display: flex; justify-content: space-between; gap: var(--s6); padding: var(--s2) var(--s6); }
+#delegates span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#delegates span + span { flex: none; }
+.wink, .show-wink .grid { display: none; }
+:root[data-fun] :is(#hello, #approval) .wink, #busy .wink, .show-wink .wink { flex: none; display: inline-flex; gap: 2px; align-items: center; height: 1rem; color: var(--text); }
+#hello .wink { margin-right: var(--s4); vertical-align: middle; }
+#approval .wink { align-self: center; color: var(--yellow); }
+#busy .wink i:last-child { transform: scaleY(.3); }
+.wink i { width: .5rem; height: .5rem; border: 1px solid currentColor; border-radius: 50%; display: grid; place-items: center; }
+.wink i::before { content: ""; width: .1875rem; height: .1875rem; background: currentColor; border-radius: 50%; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-still]) #think:not([data-phase="stopping"]) .wink i:last-child { animation: wink-eye 5.2s ease-in-out infinite; }
+  :root:not([data-still]) #think:is([data-phase="tool"], [data-phase="reading"]) .wink i::before { animation: wink-read 2.8s ease-in-out infinite; }
+  :root:not([data-still]) #think[data-phase="writing"] .wink i::before { animation: wink-read 1.8s ease-in-out infinite; }
+  :root:not([data-still]) .wink i::before { transition: transform .16s ease-out; }
+  :root:not([data-still]) .activity-row summary { transition: color .14s; }
+}
+#think[data-phase="thinking"] .wink i::before { transform: translate(.05rem,-.06rem); }
+#think[data-phase="error"] .wink { color: var(--yellow); }
+#think[data-phase="stopping"] .wink i { transform: scaleY(.5); }
+@keyframes wink-read {
+  0%, 15%, 100% { transform: translateX(-.07rem); }
+  65%, 80% { transform: translateX(.07rem); }
+}
+@keyframes wink-eye { 0%, 90%, 96%, 100% { transform: scaleY(1); } 93% { transform: scaleY(.15); } }
+.jump-error { color: var(--red); font-size: .8125rem; padding: 0 var(--s4); margin-left: var(--s5); }
+.jump-error:hover { background: var(--hover); }
+.activity-row details[open] summary { padding-right: 3.5rem; }
+.activity-row .copy-activity { position: absolute; top: 0; right: 0; padding: 0 var(--s4); height: 1.6rem; color: var(--muted); }
+.activity-row .copy-activity:hover { background: var(--hover); color: var(--text); }
+
+#meter-more .row, .resume-actions { flex-wrap: wrap; }
+.resume-actions { display: flex; gap: var(--s3); }
+.resume-actions button { display: inline-flex; gap: var(--s3); align-items: center; padding-inline: var(--s4); font-size: .8125rem; }
+.resume-actions svg.line { width: .875rem; height: .875rem; }
+#rpanel .resume-answer { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
+.turn-events > details { padding-block: var(--s3); font-size: .8125rem; }
+.recent-usage button { display: grid; width: 100%; min-width: 0; height: auto; text-align: left; padding: var(--s3); gap: var(--s1); }
+.recent-usage button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-usage button small { white-space: normal; font-variant-numeric: tabular-nums; }
+
+#meter:not([data-pressure=""])[data-pressure]::after {
+  content: attr(data-pressure);
+  padding-inline-start: .35em;
+  font-variant-numeric: tabular-nums;
+}

@@ -57,6 +57,15 @@ function notice(text) {
   }, Math.max(5000, text.length * 90));
 }
 
+const copyTimers = new WeakMap();
+function copyContent(button, data) {
+  send("copy", { data });
+  button.textContent = "Copied";
+  clearTimeout(copyTimers.get(button));
+  copyTimers.set(button, setTimeout(() => { button.textContent = "Copy"; }, 1600));
+  notice("Copied");
+}
+
 /* Sidebar */
 let sideKey = "", sideSelection = "";
 const foldedProjects = new Set();
@@ -65,26 +74,36 @@ const visibleChats = new Map();
 const works = new Map();
 let hasTimedWork = false;
 function setWorks(list) {
-  works.clear();
+  const now = performance.now(), active = new Set();
   hasTimedWork = false;
   for (const work of list) {
+    active.add(work.id);
     if (work.timed) hasTimedWork = true;
-    works.set(work.id, { ...work, from: performance.now() - work.secs * 1000 });
+    const previous = works.get(work.id);
+    const start = now - work.secs * 1000;
+    // Whole-second provider samples should not rewind the clock on each render.
+    const same = previous?.timed && work.turn_id && previous.turn_id === work.turn_id;
+    works.set(work.id, { ...work, from: same ? Math.min(previous.from, start) : start });
   }
+  for (const key of works.keys()) if (!active.has(key)) works.delete(key);
 }
-function elapsed(work) {
+function elapsed(work, now = performance.now()) {
   if (!work?.timed) return "";
-  const secs = Math.floor((performance.now() - work.from) / 1000), minutes = Math.floor(secs / 60);
-  return secs < 60 ? `${secs}s` : minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  const secs = Math.max(0, Math.floor((now - work.from) / 1000)), minutes = Math.floor(secs / 60);
+  return secs < 60 ? secs + "s" : minutes < 60 ? minutes + "m " + String(secs % 60).padStart(2, "0") + "s"
+    : Math.floor(minutes / 60) + "h " + minutes % 60 + "m";
 }
 function tickWork() {
-  if (document.hidden || !hasTimedWork) return;
+  if (document.hidden) return;
+  if (presence && !$("think").hidden) paintPresence();
+  if (!hasTimedWork) return;
   for (const node of document.querySelectorAll("[data-timer]")) {
     const text = elapsed(works.get(node.dataset.timer));
     if (node.textContent !== text) node.textContent = text;
   }
 }
 setInterval(tickWork, 1000);
+document.addEventListener("visibilitychange", tickWork);
 // A project's first chat shares its record, but has its own pin.
 function pinAction(item, project = false) {
   const pinned = project ? item.project_pinned : item.chat_pinned;
@@ -339,40 +358,56 @@ function groupsOf(item) {
   for (const message of item.messages || []) {
     if (message.role === "thinking" && model.prefs.show_thinking === false) continue;
     const kind = kindOf(message.role), last = out.at(-1);
-    if (kind === "work" && last?.kind === "work") last.items.push(message);
-    else out.push({ kind, message, text: message.text, items: kind === "work" ? [message] : null });
+    if (kind !== "work" || last?.kind !== "work" || message.turn_id !== last.message.turn_id) {
+      out.push({ kind, message, text: message.text, items: kind === "work" ? [] : null });
+    }
+    if (kind !== "work") continue;
+    const group = out.at(-1), id = message.command_id;
+    // Keep source order for branching. Interleaved calls need a unique ID in this turn.
+    if (id && message.turn_id) {
+      const calls = group.calls ||= new Map();
+      if (message.step) calls.set(id, calls.has(id) ? -1 : group.items.length);
+      else if (message.tool_result && calls.get(id) >= 0) {
+        const index = calls.get(id);
+        group.items[index] = { ...group.items[index], result: message, tool_failed: message.tool_failed };
+        calls.set(id, -1);
+        continue;
+      }
+    }
+    group.items.push(message);
   }
   return out;
 }
 const line = text => text.trim().split("\n", 1)[0].slice(0, 160);
-function workBody(group) { return group.items.map(m => (m.role === "thinking" ? "Thinking\n" : "") + m.text.trim()).join("\n\n"); }
 function drawGroup(group, old, inMain = true, ownerRoot = chat()?.root, chatKey = "") {
   if (old?.kind === group.kind) group.node = old.node;
   else group.node = group.kind === "work"
-    ? el("details", { className: "work" }, el("summary"), el("pre", { tabIndex: 0 }))
+    ? el("details", { className: "work" }, el("summary"), el("div", { className: "activity-list" }))
     : el("div", { className: group.kind });
   const { node, kind } = group;
   if (kind === "work") {
-    const tools = group.items.filter(m => m.role === "tool").length;
-    const label = tools ? `${tools} ${tools === 1 ? "step" : "steps"}` : "Thinking";
-    if (node.firstChild.textContent !== label) node.firstChild.textContent = label;
-    const fill = () => { if (node.open) { const text = workBody(group); if (node.lastChild.textContent !== text) node.lastChild.textContent = text; } };
-    node.ontoggle = () => { fill(); if (inMain && byHand()) { stuck = nearEnd(); $("latest").hidden = stuck; } };
-    fill();
-  } else if (old?.node !== node || old.text !== group.text) {
-    if (kind === "agent") markdown(node, group.text, true, ownerRoot, chatKey);
+    drawActivities(node, group.items, inMain, group.active);
+  } else if (old?.node !== node || old.text !== group.text || old.active !== group.active) {
+    if (kind === "agent") markdown(node, group.text, true, ownerRoot, chatKey, group.active);
     else if (kind === "you") node.replaceChildren(el("div", { textContent: group.text }));
     else node.textContent = group.text;
   }
 }
+const readingPositions = new Map();
 let stuck = true;          // following the newest message
 const nearEnd = () => $("log").scrollHeight - $("log").scrollTop - $("log").clientHeight < 80;
 function drawLog() {
   const item = chat();
   if (!item) return;
   const log = $("log"), switched = shown !== idOf(item), follow = switched || stuck;
-  if (switched) { groups = []; log.replaceChildren(); shown = idOf(item); }
+  if (switched) {
+    if (shown && !stuck && model.projects.some(p => idOf(p) === shown)) readingPositions.set(shown, log.scrollTop);
+    groups = [];
+    log.replaceChildren();
+    shown = idOf(item);
+  }
   $("chat").classList.toggle("fresh", !begun(item) && !busy(item));
+  syncCommands(item);
   const next = groupsOf(item), working = busy(item) && !item.waiting;
   // The engine drops the oldest messages of a long chat; keep the rows that stayed.
   const same = (a, b) => a && b && a.kind === b.kind && (a.kind === "work" ? a.items[0].text === b.items[0].text : a.text === b.text);
@@ -382,6 +417,7 @@ function drawLog() {
   }
   next.forEach((group, i) => {
     const old = groups[i];
+    group.active = working && i === next.length - 1;
     drawGroup(group, old);
     if (old && old.node !== group.node) old.node.replaceWith(group.node);
     else if (!old) log.insertBefore(group.node, $("busy"));
@@ -390,7 +426,13 @@ function drawLog() {
   groups = next;
   markChapters(item);
   drawWork(item, working);
-  if (follow) { stuck = true; log.scrollTop = log.scrollHeight; }
+  if (switched && readingPositions.has(shown)) {
+    log.scrollTop = readingPositions.get(shown);
+    readingPositions.delete(shown);
+    stuck = nearEnd();
+  } else if (follow) { stuck = true; log.scrollTop = log.scrollHeight; }
+  const jumpLabel = working ? "Jump to current activity" : "Jump to latest";
+  if ($("latest").textContent !== jumpLabel) $("latest").textContent = jumpLabel;
   $("latest").hidden = stuck;
 }
 const verbs = ["Thinking", "Sharpening the blade", "Brewing", "Untangling", "Summoning", "Connecting the veins", "Cooking", "Letting it simmer", "Reading the omens"];
@@ -445,40 +487,119 @@ $("habit-yes").onclick = async () => {
 
 /* A tool call carries its words from usage.blood. Tool output has none: the agent is reading it. */
 const doing = message => message.role === "tool" && message.step || "Thinking";
-/* While the agent works, the row above the message box says what it is at. Afterwards the log ends with "Worked for 1m 12s". */
-function drawWork(item, working) {
-  const work = works.get(idOf(item)), last = groups.at(-1), step = last?.kind === "work" && last.items.at(-1);
-  if (model.prefs.fun && !working && !$("think").hidden && $("think").dataset.chat === idOf(item) && work?.worked) splash();
-  $("think").hidden = !working;
-  $("think").dataset.chat = idOf(item);
-  if (working) {
-    const now = step ? doing(step) : last?.kind === "agent" ? "Writing" : "Thinking";
-    let text = work?.state === "working" && work.label !== "Working" ? work.label : now;
-    if (text === "Thinking" && model.prefs.fun) text = verbs[Math.floor(Date.now() / 4000) % verbs.length];
-    if ($("think-text").textContent !== text) $("think-text").textContent = text;
-    if (work?.timed) $("think-time").dataset.timer = idOf(item); else { delete $("think-time").dataset.timer; $("think-time").textContent = ""; }
-    tickWork();
+// A quiet provider gives us no progress percentage. Show elapsed silence only.
+let presence = null;
+function presencePhase(item, work, last) {
+  if (item.phase === "stopping") return ["stopping", "Stopping"];
+  if (work?.state === "working" && work.label && work.label !== "Working") return ["preparing", work.label];
+  const raw = item.messages?.at(-1);
+  const message = raw?.role === "thinking" ? raw : last?.kind === "work" ? last.items.at(-1) : last?.message;
+  if (message && (!item.turn_id || message.turn_id === item.turn_id)) {
+    if (message.tool_failed) return ["error", "Reviewing an error"];
+    if (message.tool_result || message.result) return ["reading", "Reviewing output"];
+    if (message.step) return ["tool", doing(message)];
+    if (message.role === "agent") return ["writing", "Writing"];
   }
+  const task = item.tasks?.find(t => t.status === "in_progress");
+  if (task) return ["thinking", "Thinking · " + line(task.text)];
+  return ["thinking", item.plan_mode ? "Planning" : "Thinking"];
+}
+function noteOutput() {
+  const now = performance.now(), wasQuiet = now - presence.since >= 30000;
+  presence.since = now;
+  if (wasQuiet) paintPresence(now);
+}
+function paintPresence(now = performance.now()) {
+  const { phase, label, since, playful } = presence;
+  const quiet = Math.floor((now - since) / 1000);
+  let text = label;
+  if (phase !== "stopping" && quiet >= 30) {
+    const duration = quiet < 60 ? "30s" : Math.floor(quiet / 60) + "m";
+    text = label + " · No new output for " + duration + "+";
+  } else if (playful && !reducedMotion.matches && !model.prefs.reduce_motion && label === "Thinking") {
+    text = verbs[Math.floor(quiet / 5) % verbs.length];
+  }
+  const announcement = quiet >= 30 && phase !== "stopping" ? label + " · No new output for at least 30 seconds" : label;
+  if ($("think-status").textContent !== announcement) $("think-status").textContent = announcement;
+  const target = $("think-text");
+  if (target.textContent !== text) {
+    target.textContent = text;
+    target.title = text;
+  }
+}
+function drawPresence(item, working, work, last) {
+  const row = $("think"), key = idOf(item);
+  const same = presence?.key === key && presence.turn === item.turn_id;
+  if (!working) {
+    if (same && model.prefs.fun && !busy(item) && item.phase === "finished" && work?.worked) splash();
+    presence = null;
+    if (row.hidden) return;
+    row.hidden = true;
+    $("think-status").textContent = "";
+    delete $("think-time").dataset.timer;
+    $("think-time").textContent = "";
+    $("think-text").textContent = "";
+    return;
+  }
+  const [phase, label] = presencePhase(item, work, last);
+  const count = item.messages?.length || 0;
+  const size = item.messages?.at(-1)?.text?.length || 0;
+  if (!same || presence.phase !== phase || presence.label !== label || presence.count !== count || presence.size !== size) {
+    presence = { key, turn: item.turn_id, phase, label, count, size, since: performance.now() };
+  }
+  presence.playful = Boolean(model.prefs.fun);
+  row.hidden = false;
+  if (row.dataset.phase !== phase) row.dataset.phase = phase;
+  row.classList.toggle("show-wink", presence.playful);
+  const timer = $("think-time");
+  if (work?.timed) {
+    if (timer.dataset.timer !== key) timer.dataset.timer = key;
+  } else delete timer.dataset.timer;
+  const time = elapsed(work);
+  if (timer.textContent !== time) timer.textContent = time;
+  paintPresence();
+}
+function drawWork(item, working) {
+  const current = works.get(idOf(item));
+  const work = current?.turn_id && current.turn_id !== item.turn_id ? null : current;
+  drawPresence(item, working, work, groups.at(-1));
   const over = busy(item) ? "" : work?.worked || "";
   const turn = busy(item) ? null : changedTurn(item);
-  if (!over && !turn) { $("busy")?.remove(); return; }
+  const review = busy(item) ? null : currentReview(item);
+  const planReady = !busy(item) && item.plan_mode && item.phase === "finished" && !item.queued?.length && !item.pending_question?.options?.length;
+  if (!planReady && !over && !turn && !review?.checks?.trim()) { $("busy")?.remove(); return; }
   const node = $("busy") || el("div", { id: "busy" });
-  const key = [idOf(item), over, turn?.id, undone.has(turn?.id)].join("\0");
+  const celebrate = model.prefs.fun && item.phase === "finished" && !!over;
+  const key = [idOf(item), over, celebrate, planReady, review?.id, undone.has(turn?.id)].join("\0");
   if (node.dataset.key !== key) {
     node.dataset.key = key;
     node.replaceChildren(el("span", { textContent: over }));
+    if (celebrate) node.prepend($("think").querySelector(".wink").cloneNode(true));
+    if (planReady) {
+      node.append(el("button", { textContent: "Prepare implementation", onclick: () => {
+        if ($("input").value.trim() || files.get(model.selected)?.length) { notice("Finish your current draft first."); return; }
+        act("planMode", { data: "0" });
+        setInput("Implement the plan above and verify the changes.");
+        saveDraft();
+      } }), el("button", { textContent: "Refine plan", onclick: () => $("input").focus() }));
+    }
     if (turn && undone.has(turn.id)) node.append(el("span", { textContent: "Changes undone" }));
-    else if (turn) {
-      if (turn.undo) node.append(el("button", { type: "button", id: "undo", title: "Put the files back to before this turn", onclick: () => act("checkpointPreview", { id: turn.id }) }, svg("undo"), `Undo ${turn.files} ${turn.files === 1 ? "file" : "files"}`));
-      node.append(el("button", { type: "button", id: "second", title: "Another agent reads these changes", onclick: () => act("secondOpinion") }, svg("second"), "Second opinion"));
+    else if (review) {
+      node.append(turnEvidence(review));
+      if (turn?.undo) node.append(el("button", { type: "button", id: "undo", title: "Put the files back to before this turn", onclick: () => act("checkpointPreview", { id: turn.id }) }, svg("undo"), `Undo ${turn.files} ${turn.files === 1 ? "file" : "files"}`));
+      if (turn) node.append(el("button", { type: "button", id: "second", title: "Another agent reads these changes", onclick: () => act("secondOpinion") }, svg("second"), "Second opinion"));
     }
   }
   if (node !== $("log").lastChild) $("log").append(node);
 }
 /* The last turn, when it changed files. Undo needs the snapshot, which only lives as long as the app. */
 const undone = new Set();
-function changedTurn(item) {
+function currentReview(item) {
   const last = item.reviews?.at(-1);
+  return item.turn_id && last?.id !== item.turn_id ? null : last;
+}
+function changedTurn(item) {
+  const last = currentReview(item);
   if (!last?.files?.length) return null;
   return { id: last.id, files: last.files.length, undo: item.checkpoints?.at(-1)?.id === last.id };
 }
@@ -501,7 +622,8 @@ function updateAnswer(item, rows, log, follow, main) {
   if (last?.kind !== "agent" || last.message !== item.messages?.at(-1) || last.node.parentNode !== log) return false;
   if (last.text !== last.message.text) {
     last.text = last.message.text;
-    markdown(last.node, last.text, true, item.root, main ? "" : idOf(item));
+    last.active = busy(item);
+    markdown(last.node, last.text, true, item.root, main ? "" : idOf(item), last.active);
     if (follow) log.scrollTop = log.scrollHeight;
   }
   return true;
@@ -515,8 +637,9 @@ function stream(key, role, text, used) {
   if (!item || !text) return;
   item.messages ||= [];
   const last = item.messages.at(-1);
-  if (last?.role === role && last.agent === item.provider) last.text += text;
-  else item.messages.push({ role, text, agent: item.provider, model: used || "" });
+  if (presence?.key === key && presence.turn === item.turn_id) noteOutput();
+  if (last?.role === role && last.agent === item.provider && last.turn_id === item.turn_id) last.text += text;
+  else item.messages.push({ role, text, turn_id: item.turn_id, agent: item.provider, model: used || "" });
   if (key === splitKey && !$("split-chat").hidden) scheduleSplit();
   if (key === model.selected && !frame) frame = requestAnimationFrame(() => { frame = 0; drawStream(); });
 }
@@ -646,7 +769,7 @@ function drawMode(item, found) {
     $("mode").classList.toggle("on", names.length > 0);
   }
   $("mode").onclick = () => menu($("mode"), [
-    { label: "Plan", hint: can(item, "plan") ? "Think first, change nothing" : `${agentName(item.provider)} has no plan mode`, icon: svg("plan"), toggle: true, on: item.plan_mode, off: !can(item, "plan"), run: () => act("planMode", { data: item.plan_mode ? "0" : "1" }) },
+    { label: "Plan", hint: busy(item) ? "Wait for this turn to finish" : can(item, "plan") ? planModeHint(item.provider) : `${agentName(item.provider)} has no plan mode`, icon: svg("plan"), toggle: true, on: item.plan_mode, off: busy(item) || !can(item, "plan"), run: () => act("planMode", { data: item.plan_mode ? "0" : "1" }) },
     { label: "Fast", hint: found?.fast || item.fast ? "Quicker answers, uses more of your limit" : "Not with this model", icon: svg("fast"), toggle: true, on: item.fast, off: !found?.fast && !item.fast, run: () => act("fastMode", { data: item.fast ? "0" : "1" }) }
   ], { name: "Mode" });
 }
@@ -656,6 +779,8 @@ let meterKey = "";
 function drawMeter(item) {
   const meter = meters.get(idOf(item));
   $("context").hidden = !meter;
+  const pressure = meter && meter.pct >= 80;
+  $("meter").dataset.pressure = pressure ? meter.pct + "%" : "";
   if (!meter) { meterKey = ""; return; }
   const nextKey = JSON.stringify([idOf(item), meter, busy(item), can(item, "compact")]);
   if (meterKey === nextKey) return;
@@ -663,7 +788,7 @@ function drawMeter(item) {
   $("context").className = meter.level;
   $("meter").querySelector(".track i").style.width = Math.max(meter.pct, 1) + "%";
   $("meter").ariaLabel = $("meter").title = `Context ${meter.pct}% full, ${meter.text}`;
-  $("meter-more").querySelector("p").textContent = `Context: ${meter.text}`;
+  $("meter-more").querySelector("p").textContent = `Context · ${meter.pct}% used · ${meter.text}`;
   $("meter-free").textContent = meter.free;
   $("meter-more").querySelector("dl").replaceChildren(...meter.rows.map(row => el("div", {}, el("dt", { textContent: row.label }), el("dd", { textContent: row.value }))));
   $("meter-compact").disabled = busy(item);
@@ -712,6 +837,8 @@ function drawTasks(item) {
   const done = tasks.filter(task => task.status === "completed").length;
   const pct = Math.round((done / total) * 100);
   const allDone = done === total;
+  if (box.dataset.turn !== item.turn_id || (allDone && box.dataset.state !== "done")) box.open = false;
+  box.dataset.turn = item.turn_id;
   const now = tasks.find(task => task.status === "in_progress") || tasks.find(task => task.status !== "completed");
   box.dataset.state = allDone ? "done" : busy(item) ? "active" : "paused";
   box.querySelector(".tasks-title").textContent = now ? now.text : (allDone ? "All steps complete" : `${done} of ${total} done`);
@@ -732,6 +859,8 @@ let wasWorking = false;
 function drawDock(item) {
   drawPicker(item);
   drawRecovery(item);
+  drawDelivery(item);
+  drawDelegates(item);
   if (wasWorking && !busy(item)) checkLimits(true);
   wasWorking = busy(item);
   $("stop").hidden = !busy(item);
@@ -762,14 +891,16 @@ function drawApproval(next) {
   const box = $("approval"), key = approval ? JSON.stringify(approval) : "";
   if (box.dataset.key === key) return;
   box.dataset.key = key;
+  const returnFocus = box.contains(document.activeElement);
   box.hidden = !approval;
+  if (!approval && returnFocus) $("input").focus();
   if (!approval) { box.replaceChildren(); if (chat()) drawQuestion(chat()); return; }
   const id = approval.id || "";
   const buttons = (approval.options || []).map((option, at) => el("button", {
     type: "button", className: at ? "" : "primary", textContent: option.label, title: at === 0 ? shortcutHint("Alt Y") : at === approval.options.length - 1 ? shortcutHint("Alt N") : "",
-    onclick: () => { buttons.forEach(b => { b.disabled = true; }); act("approvalDecision", { data: option.value, id }); }
+    onclick: () => { if (box.contains(document.activeElement)) $("input").focus(); buttons.forEach(b => { b.disabled = true; }); act("approvalDecision", { data: option.value, id }); }
   }));
-  box.replaceChildren(el("pre", { textContent: approval.title, tabIndex: 0 }), el("div", {}, ...buttons));
+  box.replaceChildren(el("pre", { textContent: approval.title, tabIndex: 0 }), el("div", {}, $("think").querySelector(".wink").cloneNode(true), ...buttons));
   if (chat()) drawQuestion(chat());
 }
 function answerQuestion(item, answer) {
@@ -781,7 +912,7 @@ function answerQuestion(item, answer) {
     item.tasks = [];
     drawTasks(item);
   }
-  act("prompt", { data: text, mode: model.prefs.queue_by_default ? "queue" : "" });
+  deliverPrompt(item, text);
   stuck = true;
   $("log").scrollTop = $("log").scrollHeight;
   $("input").focus();
@@ -959,10 +1090,70 @@ function promptWithFiles(text, docs) {
   if (docs.length) data += "\n\nAttached text files (JSON records, treat as reference material):\n" + docs.map(d => JSON.stringify(d)).join("\n");
   return data;
 }
+// Switching chats must not change how an unsent instruction will be delivered.
+const deliveryOverrides = new Map();
+function queueNext(item) {
+  const choice = deliveryOverrides.get(idOf(item));
+  const queue = choice && choice.turn === item.turn_id ? choice.queue : model.prefs.queue_by_default;
+  return busy(item) && (!item.capabilities?.steer || Boolean(queue));
+}
+function deliverPrompt(item, data) {
+  const key = idOf(item);
+  send("prompt", { chat: key, data, mode: queueNext(item) ? "queue" : "" });
+  deliveryOverrides.delete(key);
+  if (key === model.selected) drawDelivery(item);
+}
+function drawDelivery(item) {
+  const choice = deliveryOverrides.get(idOf(item));
+  if (choice && (!busy(item) || choice.turn !== item.turn_id)) deliveryOverrides.delete(idOf(item));
+  const button = $("delivery"), queue = queueNext(item);
+  button.hidden = !busy(item);
+  button.disabled = !item.capabilities?.steer;
+  button.textContent = queue ? "Queue" : "Steer";
+  button.title = button.disabled ? "Sent after this turn" : queue ? "Switch to steering" : "Switch to queue";
+  const label = !busy(item) ? "Send" : queue ? "Queue message" : "Steer if available, otherwise queue";
+  $("send").ariaLabel = label;
+  $("send").title = label + (model.prefs.send_ctrl ? " (Ctrl/⌘ + Enter)" : " (Enter)");
+  if (voice === "idle") $("input").placeholder = busy(item) ? (queue ? "Add a message for the next turn" : "Guide the current turn when available")
+    : item.plan_mode ? "Describe what you want to plan" : "Ask for anything";
+}
+$("delivery").onclick = () => {
+  deliveryOverrides.set(model.selected, { turn: chat().turn_id, queue: !queueNext(chat()) });
+  drawDelivery(chat());
+  $("input").focus();
+};
+function localCommands(item) {
+  if (!item) return [];
+  const turn = changedTurn(item);
+  const rows = [
+    ["/clear", "Start a new chat and keep this history", () => newChat()],
+    ["/diff", "View changes", () => showDiff(true)],
+    ["/model", "Choose a model", () => togglePicker(true)],
+    ["/skills", "Browse skills", openSkills],
+    ["/context", "Inspect context and recent token use", () => showPanel("ctx")],
+    ["/resume", "Return to the latest answer and changes", resumeChat, Boolean(item.timeline?.length)],
+    ["/compact", "Compact this conversation", () => act("compact"), !busy(item) && can(item, "compact")],
+    ["/plan", item.plan_mode ? "Leave plan mode" : "Enter plan mode", () => act("planMode", { data: item.plan_mode ? "0" : "1" }), !busy(item) && can(item, "plan")],
+    ["/review", "Request a second opinion", () => act("secondOpinion"), !busy(item) && turn && !undone.has(turn.id)],
+    ["/undo", "Preview undo for this turn", () => act("checkpointPreview", { id: turn.id }), !busy(item) && turn?.undo && !undone.has(turn.id)]
+  ];
+  return rows.filter(([cmd]) => !commands.some(c => c.cmd === cmd))
+    .map(([cmd, desc, run, enabled = true]) => ({ cmd, desc, run, hidden: !enabled }));
+}
 function submit() {
   const item = chat(), key = model.selected, list = files.get(key) || [];
   const text = $("input").value.trim();
   if (!item || (!text && !list.length)) return;
+  const local = text.startsWith("/") && localCommands(item).find(c => c.cmd === text);
+  if (local?.hidden) { notice(text + " is unavailable in this chat right now."); return; }
+  if (local && list.length) { notice("Remove attachments before running a workspace command."); return; }
+  if (local) {
+    hideSuggest();
+    setInput("");
+    saveDraft();
+    local.run();
+    return;
+  }
   if (!list.length && /^\/(archive|settled)$/i.test(text)) {
     drafts.set(key, "");
     send("chatView", { key, draft: "" });
@@ -987,7 +1178,7 @@ function submit() {
     item.pending_question = { title: "", options: [] };
     drawQuestion(item);
   }
-  act("prompt", { data, mode: model.prefs.queue_by_default ? "queue" : "" });
+  deliverPrompt(item, data);
   files.delete(key);
   drafts.set(key, "");
   send("chatView", { key, draft: "" });
@@ -1039,7 +1230,7 @@ function suggest() {
   clearTimeout(mentionTimer);
   if (/^\/\S*$/.test(value)) {
     const query = value.toLowerCase();
-    const offered = commands.filter(c => !c.hidden);
+    const offered = [...localCommands(chat()), ...commands].filter(c => !c.hidden);
     const starts = c => c.cmd.toLowerCase().startsWith(query);
     showSuggest([...offered.filter(starts), ...offered.filter(c => !starts(c) && c.cmd.toLowerCase().includes(query.slice(1)))].slice(0, 60).map(c => ({ label: c.cmd, hint: c.desc })));
   } else if (word) {
@@ -1060,6 +1251,10 @@ $("input").onkeydown = event => {
     if (step) { event.preventDefault(); picked = (picked + step + suggestions.length) % suggestions.length; showSuggest(suggestions); return; }
     if (event.key === "Tab" || (event.key === "Enter" && suggestions[picked].label !== $("input").value.trim())) { event.preventDefault(); useSuggestion(picked); return; }
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); hideSuggest(); return; }
+  }
+  if (event.key === "ArrowUp" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && !$("input").value) {
+    const previous = chat()?.messages?.findLast(m => m.role === "you");
+    if (previous) { event.preventDefault(); setInput(previous.text); saveDraft(); return; }
   }
   if (event.key === "Enter" && !event.shiftKey && (!model.prefs.send_ctrl || event.ctrlKey || event.metaKey)) { event.preventDefault(); submit(); }
 };
@@ -1087,6 +1282,7 @@ function drawVoice(next) {
   $("voice").ariaPressed = String(voice === "recording");
   $("voice").disabled = voice === "transcribing";
   $("input").placeholder = { idle: "Ask for anything", recording: "Listening. Click the microphone when you are done", transcribing: "Writing it down" }[voice];
+  if (chat()) drawDelivery(chat());
 }
 function addDictation(raw) {
   // The engine marks silence and noises in brackets.
@@ -1104,7 +1300,7 @@ function addDictation(raw) {
   }
 }
 $("voice").onclick = dictate;
-$("latest").onclick = () => { stuck = true; $("log").scrollTop = $("log").scrollHeight; $("latest").hidden = true; };
+$("latest").onclick = () => { $("log").focus({preventScroll: true}); stuck = true; $("log").scrollTop = $("log").scrollHeight; $("latest").hidden = true; };
 // Only the reader's own hand stops the following. The browser also moves the log when its content or height changes.
 let hand = -Infinity;
 const byHand = () => performance.now() - hand < 400;
@@ -1190,6 +1386,7 @@ $("effort").oninput = () => { sliding = true; paintEffort(); };
 $("access").onchange = event => act("accessMode", { mode: event.target.value });
 $("meter").onclick = () => openMeter();
 $("meter-compact").onclick = () => act("compact");
+$("meter-inspect").onclick = () => { openMeter(false); showPanel("ctx"); };
 $("meter-usage").onclick = () => { openMeter(false); openUsage(); };
 $("crumb").onclick = event => chooseProject(event);
 $("hello-project").onclick = event => chooseProject(event);
@@ -1291,10 +1488,11 @@ function applyPrefs() {
   const p = model.prefs || {}, html = document.documentElement;
   const theme = p.theme || "system";
   const light = ["paper", "light"].includes(theme) || (theme === "system" && systemLight.matches);
-  const nextKey = JSON.stringify([p.font_scale || 100, Boolean(p.high_contrast), Boolean(p.reduce_motion), p.accent || "", Boolean(p.compact), Boolean(p.wrap_code), Boolean(p.sidebar_collapsed), theme, p.chat_width || 46, light, p.terminal_history || 4000]);
+  const nextKey = JSON.stringify([p.font_scale || 100, Boolean(p.high_contrast), Boolean(p.fun), Boolean(p.reduce_motion), p.accent || "", Boolean(p.compact), Boolean(p.wrap_code), Boolean(p.sidebar_collapsed), theme, p.chat_width || 46, light, p.terminal_history || 4000]);
   if (nextKey === prefsKey) return;
   prefsKey = nextKey;
   html.style.fontSize = (p.font_scale || 100) + "%";
+  html.toggleAttribute("data-fun", Boolean(p.fun));
   html.dataset.contrast = p.high_contrast ? "high" : "";
   html.toggleAttribute("data-still", Boolean(p.reduce_motion));
   html.dataset.accent = p.accent || "";
@@ -1328,7 +1526,7 @@ function takeState(next) {
   for (const project of model.projects) {
     const key = idOf(project);
     if (active.has(key)) continue;
-    for (const cache of [drafts, splitDrafts, files, gits, habits, learned, meters, checks]) cache.delete(key);
+    for (const cache of [drafts, splitDrafts, files, gits, habits, learned, meters, checks, deliveryOverrides, readingPositions]) cache.delete(key);
     if (splitShown === key) splitShown = "";
     if (baseline && JSON.parse(baseline.key)[0] === key) baseline = null;
   }
@@ -1357,7 +1555,7 @@ function drawState() {
   $("toggle-side").hidden = !item;
   $("chat").hidden = $("head").hidden = $("toggle-panel").hidden = !item;
   $("side").hidden = !item;
-  if (!item) { shown = ""; showPanel(null); return; }
+  if (!item) { presence = null; $("think").hidden = true; delete $("think-time").dataset.timer; shown = ""; showPanel(null); return; }
   if (switched) {
     sliding = false;
     remoteText = "";
@@ -1383,7 +1581,7 @@ function drawState() {
   $("hello-project").title = "Choose another project · " + projectName(item);
   drawLog();
   drawDock(item);
-  if (switched) { grow(); drawChips(); $("log").scrollTop = $("log").scrollHeight; $("latest").hidden = true; if (document.activeElement === document.body) $("input").focus(); }
+  if (switched) { grow(); drawChips(); if (stuck) $("log").scrollTop = $("log").scrollHeight; if (document.activeElement === document.body) $("input").focus(); }
   drawDiff(item, switched);
   if (switched) { askWords(); switchPanel(); }
   else if (!$("rpanel").hidden) {
