@@ -35,9 +35,9 @@ DRIVER = """
     $("latest").focus();
     $("latest").click();
     check(stuck && nearEnd() && document.activeElement === log, "jump focus");
-    check($("hello").querySelector(".wink"), "idle wink");
+    check(!document.querySelector(".wink"), "no wink eyes");
     drawApproval({id:"test", title:"Approve?", options:[{label:"No",value:"no"}]});
-    check($("approval").querySelector(".wink") && $("approval").querySelector("button").title, "approval");
+    check(!$("approval").querySelector(".wink") && $("approval").querySelector("button").title, "approval");
     $("approval").querySelector("button").focus();
     drawApproval(null);
     check(document.activeElement === $("input"), "approval focus");

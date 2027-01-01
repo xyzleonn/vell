@@ -1462,14 +1462,7 @@ button.link:hover { text-decoration: underline; }
 #delegates div { display: flex; justify-content: space-between; gap: var(--s6); padding: var(--s2) var(--s6); }
 #delegates span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #delegates span + span { flex: none; }
-.wink { display: none; }
-:root[data-fun] :is(#hello, #approval) .wink { flex: none; display: inline-flex; gap: 2px; align-items: center; height: 1rem; color: var(--text); }
-#hello .wink { margin-right: var(--s4); vertical-align: middle; }
-#approval .wink { align-self: center; color: var(--yellow); }
-.wink i { width: .5rem; height: .5rem; border: 1px solid currentColor; border-radius: 50%; display: grid; place-items: center; }
-.wink i::before { content: ""; width: .1875rem; height: .1875rem; background: currentColor; border-radius: 50%; }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-still]) .wink i::before { transition: transform .16s ease-out; }
   :root:not([data-still]) .activity-row summary { transition: color .14s; }
 }
 .jump-error { color: var(--red); font-size: .8125rem; padding: 0 var(--s4); margin-left: var(--s5); }

@@ -909,7 +909,7 @@ function drawApproval(next) {
     type: "button", className: at ? "" : "primary", textContent: option.label, title: at === 0 ? shortcutHint("Alt Y") : at === approval.options.length - 1 ? shortcutHint("Alt N") : "",
     onclick: () => { if (box.contains(document.activeElement)) $("input").focus(); buttons.forEach(b => { b.disabled = true; }); act("approvalDecision", { data: option.value, id }); }
   }));
-  box.replaceChildren(el("pre", { textContent: approval.title, tabIndex: 0 }), el("div", {}, el("span", { className: "wink", ariaHidden: "true" }, el("i"), el("i")), ...buttons));
+  box.replaceChildren(el("pre", { textContent: approval.title, tabIndex: 0 }), el("div", {}, ...buttons));
   if (chat()) drawQuestion(chat());
 }
 function answerQuestion(item, answer) {
