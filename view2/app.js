@@ -550,7 +550,6 @@ function drawPresence(item, working, work, last) {
   presence.playful = Boolean(model.prefs.fun);
   row.hidden = false;
   if (row.dataset.phase !== phase) row.dataset.phase = phase;
-  row.classList.toggle("show-wink", presence.playful);
   const timer = $("think-time");
   if (work?.timed) {
     if (timer.dataset.timer !== key) timer.dataset.timer = key;
@@ -574,7 +573,7 @@ function drawWork(item, working) {
   if (node.dataset.key !== key) {
     node.dataset.key = key;
     node.replaceChildren(el("span", { textContent: over }));
-    if (celebrate) node.prepend($("think").querySelector(".wink").cloneNode(true));
+    if (celebrate) node.prepend(el("span", { className: "wink", ariaHidden: "true" }, el("i"), el("i")));
     if (planReady) {
       node.append(el("button", { textContent: "Prepare implementation", onclick: () => {
         if ($("input").value.trim() || files.get(model.selected)?.length) { notice("Finish your current draft first."); return; }
@@ -900,7 +899,7 @@ function drawApproval(next) {
     type: "button", className: at ? "" : "primary", textContent: option.label, title: at === 0 ? shortcutHint("Alt Y") : at === approval.options.length - 1 ? shortcutHint("Alt N") : "",
     onclick: () => { if (box.contains(document.activeElement)) $("input").focus(); buttons.forEach(b => { b.disabled = true; }); act("approvalDecision", { data: option.value, id }); }
   }));
-  box.replaceChildren(el("pre", { textContent: approval.title, tabIndex: 0 }), el("div", {}, $("think").querySelector(".wink").cloneNode(true), ...buttons));
+  box.replaceChildren(el("pre", { textContent: approval.title, tabIndex: 0 }), el("div", {}, el("span", { className: "wink", ariaHidden: "true" }, el("i"), el("i")), ...buttons));
   if (chat()) drawQuestion(chat());
 }
 function answerQuestion(item, answer) {

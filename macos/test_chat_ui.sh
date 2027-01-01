@@ -131,7 +131,7 @@ setTimeout(async () => {
     const originalFun = model.prefs.fun;
     model.prefs.fun = true;
     drawPresence(activeTurn, true, null, previous);
-    if ($("think").dataset.phase !== "thinking" || !$("think").classList.contains("show-wink")) throw Error("previous turn status");
+    if ($("think").dataset.phase !== "thinking" || !$("think").querySelector(".grid i")) throw Error("previous turn status");
     paintPresence(presence.since + 31000);
     if (!$("think-text").textContent.includes("30s+") || !$("think-status").textContent.includes("30 seconds")) throw Error("quiet phase");
     paintPresence(presence.since + 63000);
@@ -144,7 +144,7 @@ setTimeout(async () => {
     drawPresence(activeTurn, true, null, {kind:"work", items:[{turn_id:"fixture", role:"tool", step:"Reading app.js", text:"raw output"}]});
     if ($("think-status").textContent !== "Reading app.js") throw Error("tool status");
     html.setAttribute("data-still", "");
-    if (getComputedStyle($("think").querySelector(".wink i"), "::before").animationName !== "none") throw Error("reduced motion");
+    if (getComputedStyle($("think").querySelector(".grid i")).animationName !== "none") throw Error("reduced motion");
     html.toggleAttribute("data-still", Boolean(model.prefs.reduce_motion));
     if (elapsed({timed:true, from:0}, 72000) !== "1m 12s") throw Error("minute timer");
     drawPresence({...activeTurn, phase:"stopping"}, true, null, thinking);

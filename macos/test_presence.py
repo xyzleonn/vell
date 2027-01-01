@@ -69,14 +69,14 @@ DRIVER = """
     check(captured.pop()?.data === "fixture", "clipboard data");
     Object.assign(item, {running:true, turn_id:"main", capabilities:{steer:true}});
     Object.assign(second, {running:true, turn_id:"other", capabilities:{steer:true}});
-    const eye = $("think").querySelector(".wink i");
+    const dot = $("think").querySelector(".grid i");
     const phases = new Set();
     model.prefs.fun = true;
     for (let i=0; i<80; i++) {
       const row = {turn_id:"main", role:"tool", step:"Running a command", text:"fixture", tool_result:i%2 === 0};
       item.messages.push(row);
       drawPresence(item, true, null, {kind:"work", items:[row]});
-      check(!$("think").hidden && $("think").querySelector(".wink i") === eye, "rapid phase flicker");
+      check(!$("think").hidden && $("think").querySelector(".grid i") === dot, "rapid phase flicker");
       phases.add($("think").dataset.phase);
     }
     check(phases.has("reading") && phases.has("tool"), "rapid phase change");

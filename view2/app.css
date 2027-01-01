@@ -299,12 +299,16 @@ details[open] > summary::before { transform: rotate(45deg); }
 #think-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #think-time { flex: none; white-space: nowrap; color: var(--faint); font-variant-numeric: tabular-nums; }
 .grid { flex: none; display: grid; grid-template-columns: repeat(3, 4px); gap: var(--s1); }
-.grid i { width: 4px; height: 4px; border-radius: 1.5px; background: var(--text); opacity: .18; animation: think 1.5s ease-in-out infinite; }
-.grid i:nth-child(2), .grid i:nth-child(4) { animation-delay: .12s; }
-.grid i:nth-child(3), .grid i:nth-child(5), .grid i:nth-child(7) { animation-delay: .24s; }
-.grid i:nth-child(6), .grid i:nth-child(8) { animation-delay: .36s; }
-.grid i:nth-child(9) { animation-delay: .48s; }
-@keyframes think { 0%, 60%, 100% { opacity: .18; transform: scale(.8); } 25% { opacity: 1; transform: scale(1.1); } }
+.grid i { width: 4px; height: 4px; border-radius: 50%; background: var(--text); opacity: .2; animation: think 1.35s cubic-bezier(.4, 0, .2, 1) infinite; }
+.grid i:nth-child(2), .grid i:nth-child(4) { animation-delay: .1s; }
+.grid i:nth-child(3), .grid i:nth-child(5), .grid i:nth-child(7) { animation-delay: .2s; }
+.grid i:nth-child(6), .grid i:nth-child(8) { animation-delay: .3s; }
+.grid i:nth-child(9) { animation-delay: .4s; }
+#think[data-phase="error"] .grid i { background: var(--yellow); }
+#think[data-phase="stopping"] .grid i { animation: none; opacity: .35; }
+:root[data-still] .grid i { animation: none; opacity: .45; }
+@media (prefers-reduced-motion: reduce) { .grid i { animation: none; opacity: .45; } }
+@keyframes think { 0%, 60%, 100% { opacity: .2; transform: scale(.82); } 25% { opacity: .95; transform: scale(1.08); } }
 @keyframes appear { from { opacity: 0; transform: translateY(4px); } }
 
 /* Context: a short bar in the row, the numbers on click */
@@ -1458,28 +1462,17 @@ button.link:hover { text-decoration: underline; }
 #delegates div { display: flex; justify-content: space-between; gap: var(--s6); padding: var(--s2) var(--s6); }
 #delegates span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #delegates span + span { flex: none; }
-.wink, .show-wink .grid { display: none; }
-:root[data-fun] :is(#hello, #approval) .wink, #busy .wink, .show-wink .wink { flex: none; display: inline-flex; gap: 2px; align-items: center; height: 1rem; color: var(--text); }
+.wink { display: none; }
+:root[data-fun] :is(#hello, #approval) .wink, #busy .wink { flex: none; display: inline-flex; gap: 2px; align-items: center; height: 1rem; color: var(--text); }
 #hello .wink { margin-right: var(--s4); vertical-align: middle; }
 #approval .wink { align-self: center; color: var(--yellow); }
 #busy .wink i:last-child { transform: scaleY(.3); }
 .wink i { width: .5rem; height: .5rem; border: 1px solid currentColor; border-radius: 50%; display: grid; place-items: center; }
 .wink i::before { content: ""; width: .1875rem; height: .1875rem; background: currentColor; border-radius: 50%; }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-still]) #think:not([data-phase="stopping"]) .wink i:last-child { animation: wink-eye 5.2s ease-in-out infinite; }
-  :root:not([data-still]) #think:is([data-phase="tool"], [data-phase="reading"]) .wink i::before { animation: wink-read 2.8s ease-in-out infinite; }
-  :root:not([data-still]) #think[data-phase="writing"] .wink i::before { animation: wink-read 1.8s ease-in-out infinite; }
   :root:not([data-still]) .wink i::before { transition: transform .16s ease-out; }
   :root:not([data-still]) .activity-row summary { transition: color .14s; }
 }
-#think[data-phase="thinking"] .wink i::before { transform: translate(.05rem,-.06rem); }
-#think[data-phase="error"] .wink { color: var(--yellow); }
-#think[data-phase="stopping"] .wink i { transform: scaleY(.5); }
-@keyframes wink-read {
-  0%, 15%, 100% { transform: translateX(-.07rem); }
-  65%, 80% { transform: translateX(.07rem); }
-}
-@keyframes wink-eye { 0%, 90%, 96%, 100% { transform: scaleY(1); } 93% { transform: scaleY(.15); } }
 .jump-error { color: var(--red); font-size: .8125rem; padding: 0 var(--s4); margin-left: var(--s5); }
 .jump-error:hover { background: var(--hover); }
 .activity-row details[open] summary { padding-right: 3.5rem; }
