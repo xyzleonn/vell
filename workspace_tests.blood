@@ -196,7 +196,7 @@ test "usage and context analytics track tokens, limits, and turn samples" {
     let project = Project { root: "/stats-demo" }
     append_message(mut project, "you", "hello world!")
     append_message(mut project, "agent", "done editing files now.")
-    append_message(mut project, "tool", "cargo test")
+    append_step(mut project, "cargo test", step_label("execute", ""))
     assert project.stats.turns == 1
     assert project.stats.tool_calls == 1
     assert project.stats.input_tokens > 0
@@ -1284,6 +1284,25 @@ test "local skills resolve project before installed and bundled copies" {
     }
 }
 
+test "presence follows live phases and prioritizes approval and stop" {
+    let project = Project { root: "/w", turn_id: "turn-3", running: true }
+    let run = Connection { stage: "init" }
+    assert connection_work(project, run, 0).turn_id == "turn-3"
+    assert connection_work(project, run, 0).label == "Starting session"
+    run.snapshot_phase = "before"
+    assert connection_work(project, run, 0).label == "Checking workspace"
+    run.snapshot_phase = "after"
+    assert connection_work(project, run, 0).label == "Comparing changes"
+    run.snapshot_phase = ""
+    run.compacting = true
+    assert connection_work(project, run, 0).label == "Compacting context"
+    project.waiting = true
+    assert connection_work(project, run, 0).label == "Needs you"
+    project.waiting = false
+    project.phase = "stopping"
+    assert connection_work(project, run, 0).label == "Stopping"
+}
+
 test "working status counts a turn's time and names what a chat needs" {
     let project = Project { root: "/w", running: true, started_at: 1000 }
     let work = chat_work(project, 1012)
@@ -1483,6 +1502,19 @@ test "a working step is said in plain words, never as a command or its output" {
     append_step(mut project, "Bash: grep -n drawUnder app.js", step_label("Bash", ""))
     append_message(mut project, "tool", "827:function drawUnder(item) {")
     assert project.messages[0].step == "Running a command" && project.messages[1].step.is_empty()
+}
+
+test "command output keeps exit status separate from untrusted text and counts a call once" {
+    let project = Project { root: "/w", turn_id: "turn-1" }
+    let run = Connection {}
+    let start = std.bytes.of_str("{\"type\":\"commandExecution\",\"id\":\"cmd\",\"command\":\"test\"}")
+    let end = std.bytes.of_str("{\"type\":\"commandExecution\",\"id\":\"cmd\",\"exitCode\":2,\"aggregatedOutput\":\"passed\"}")
+    codex_tool(mut project, mut run, std.json.Cursor.new(start), false)
+    codex_tool(mut project, mut run, std.json.Cursor.new(end), true)
+    assert project.stats.tool_calls == 1
+    assert project.messages[0].command_id == "cmd" && project.messages[1].command_id == "cmd"
+    assert project.messages[1].tool_failed && project.messages[1].tool_result == "Exit 2"
+    assert project.messages[1].text == "passed" && project.messages[1].step.is_empty()
 }
 
 test "estimates know list prices and what cache writes cost extra" {
@@ -2256,4 +2288,55 @@ test "question box extracts explicit [ask] blocks, detects natural multi-idea re
     assert app.saved.projects[0].messages[1].text == "Here are two ways to structure it."
     assert app.saved.projects[0].pending_question.title == "Which layout do you prefer?"
     assert app.saved.projects[0].pending_question.options.len() == 2
+}
+
+test "parallel Claude and ACP events retain IDs even with identical paths" {
+    provide { Desktop, std.sys.Host } {
+        let catalogs: Vec<ProviderModels> = []
+        let run = Connection {}
+        let project = Project { root: "/w", turn_id: "one", provider: "claude" }
+        for id in ["outer", "inner"] {
+            on_agent_line(mut project, mut run, mut catalogs, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Read\",\"id\":\"$id\",\"input\":{\"file_path\":\"same.txt\"}}]}}")
+        }
+        for id in ["inner", "outer"] {
+            on_agent_line(mut project, mut run, mut catalogs, "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"$id\",\"content\":\"same.txt\"}]}}")
+        }
+        assert project.messages[0].command_id == "outer" && project.messages[1].command_id == "inner"
+        assert project.messages[2].command_id == "inner" && project.messages[3].command_id == "outer"
+        project.provider = "opencode"
+        for kind in ["tool_call", "tool_call_update"] {
+            on_agent_line(mut project, mut run, mut catalogs, "{\"method\":\"session/update\",\"params\":{\"update\":{\"sessionUpdate\":\"$kind\",\"toolCallId\":\"abc\",\"title\":\"Read\",\"status\":\"completed\"}}}")
+        }
+        assert project.messages[4].command_id == "abc" && project.messages[5].command_id == "abc"
+    }
+}
+
+test "command states require provider evidence and old reviews remain readable" {
+    let review = std.json.decode<TurnReview>("{\"id\":\"a\",\"label\":\"old\",\"files\":[],\"coverage\":\"\",\"checks\":\"test (exit 0)\",\"diff\":\"\"}")?
+    assert review.command_results.is_empty()
+    let project = Project { root: "/w" }
+    let run = Connection {}
+    for status in ["completed", "skipped", "failed", "interrupted"] {
+        let exit: i64 = if status == "completed" { 0 } else { -1 }
+        let bytes = std.bytes.of_str("{\"type\":\"commandExecution\",\"command\":\"test\",\"status\":\"$status\",\"exitCode\":$exit,\"aggregatedOutput\":\"100 passed\"}")
+        codex_tool(mut project, mut run, std.json.Cursor.new(bytes), true)
+    }
+    assert run.command_results[0].status == "passed" && run.command_results[1].status == "skipped"
+    assert run.command_results[2].status == "failed" && run.command_results[3].status == "unknown"
+}
+
+test "local compaction retains goal decisions next step and failed exit amid reads" {
+    let msgs = read_turns(1)
+    msgs.push(LocalMessage { role: "assistant", content: "Decision: keep API" })
+    msgs.push(LocalMessage { role: "assistant", content: "Next: verify" })
+    msgs.push(LocalMessage { role: "tool", content: "exit=2\ncheck failed" })
+    for i in 0..28 { msgs.push(LocalMessage { role: "assistant", content: "noise $i ${"x".repeat(900)}" }) }
+    assert compact_local_messages(mut msgs, 8192, "[]")
+    assert msgs[1].content == "task"
+    assert msgs[2].content.contains("Decision: keep API") && msgs[2].content.contains("Next: verify")
+    assert msgs[2].content.contains("exit=2")
+    assert task_guidance("codex", "refactor", true).contains("wait for approval")
+    assert task_guidance("claude", "refactor", false).contains("verify")
+    assert task_guidance("claude", "/compact", false).is_empty()
+    assert task_guidance("codex", "hello", false).is_empty()
 }

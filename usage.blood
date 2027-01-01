@@ -108,6 +108,7 @@ priv struct UsagePage {
 @derive(std.Json)
 priv struct ChatWork {
     id: str
+    turn_id: str = ""
     state: str = ""
     label: str = ""
     /// Seconds the running turn has taken so far; the view counts on from here.
@@ -117,7 +118,7 @@ priv struct ChatWork {
 }
 
 priv fn chat_work(project: Project, now: u64) -> ChatWork {
-    let work = ChatWork { id: chat_id(project) }
+    let work = ChatWork { id: chat_id(project), turn_id: project.turn_id.clone() }
     if project.running {
         work.state = if project.waiting { "input" } else { "working" }
         work.label = if project.waiting { "Needs you" } else if project.phase == "stopping" { "Stopping" } else { "Working" }
@@ -136,6 +137,17 @@ priv fn chat_work(project: Project, now: u64) -> ChatWork {
         work.state = "done"
         work.label = "Done"
     }
+    work
+}
+
+/// Transient provider phases are only available on the live connection.
+priv fn connection_work(project: Project, run: Connection, now: u64) -> ChatWork {
+    let work = chat_work(project, now)
+    if work.state != "working" || project.phase == "stopping" { return work }
+    if run.snapshot_phase == "before" { work.label = "Checking workspace" }
+    else if run.snapshot_phase == "after" { work.label = "Comparing changes" }
+    else if run.compacting { work.label = "Compacting context" }
+    else if run.stage == "init" || run.stage == "session" { work.label = "Starting session" }
     work
 }
 

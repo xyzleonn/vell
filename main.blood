@@ -623,6 +623,7 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
             let system = if provider.starts_with("api:") || (provider != "claude" && !app.saved.projects[index].session.is_empty()) { "" } else { session_context(app, index) }
             let lead = turn_context(app, index, data)
             let prompt = if provider.starts_with("api:") { data.clone() } else { expand_command(app, app.saved.projects[index].root, provider, data) }
+            emit("contextBytes", chat_id(app.saved.projects[index]), "${system.len() + lead.len()}")
             emit("contextPreview", chat_id(app.saved.projects[index]), redact_export_text("$system$lead$prompt", ""))
             return
         }
@@ -829,7 +830,13 @@ priv fn project_action(mut app: App, index: u64, op: str, data: str, request: st
             }
         }
         "fastMode" => set_fast_mode(mut app.saved.projects[index], mut app.connections[index], data == "1")
-        "planMode" => set_plan_mode(mut app.saved.projects[index], mut app.connections[index], data == "1")
+        "planMode" => {
+            if app.saved.projects[index].running {
+                notice("Finish or stop the current turn before changing plan mode.")
+                return
+            }
+            set_plan_mode(mut app.saved.projects[index], mut app.connections[index], data == "1")
+        }
         "compact" => {
             let allowed = active_profile_tools(app.saved, app.saved.projects[index])
             compact_context(mut app.saved.projects[index], mut app.connections[index], allowed)
@@ -1280,7 +1287,7 @@ priv fn child_event(mut app: App, op: str, key: str, data: str) needs {
             }
             "childExit" => {
                 let was_running = app.saved.projects[index].running
-                if data != "0" && was_running && !app.connections[index].cancelled {
+                if data != "0" && was_running && !app.connections[index].cancelled && app.connections[index].stage != "stopping" {
                     app.connections[index].failure = true
                     append_message(mut app.saved.projects[index], "status", "Agent exited ($data). Check its CLI login or start a new session.")
                 }

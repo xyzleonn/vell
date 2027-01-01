@@ -667,6 +667,7 @@ priv fn start_prompt(mut project: Project, mut run: Connection, text: str, lead:
     run.streamed = false
     run.streamed_thinking = false
     run.checks = ""
+    run.command_results = []
     run.commands.clear()
     run.prompt = "$lead${plan_lead(project)}$text"
     run.turn = ""
@@ -933,6 +934,13 @@ priv fn on_codex(mut project: Project, mut run: Connection, mut catalogs: Vec<Pr
                 }
                 finish_turn(mut project, mut run)
             }
+            "item/commandExecution/outputDelta" => {
+                run.streaming_only = true
+                let id = property(parameters, "itemId")
+                if project.running && !id.is_empty() && external == run.turn && !external.is_empty() {
+                    emit_terminal("commandOutput", TerminalTarget { root: chat_id(project), tab: "${project.turn_id}:$id" }, property(parameters, "delta"))
+                }
+            }
             "item/started" => codex_tool(mut project, mut run, field(parameters, "item"), false)
             "item/completed" => {
                 let item = field(parameters, "item")
@@ -1052,16 +1060,34 @@ priv fn codex_tool(mut project: Project, mut run: Connection, item: std.json.Cur
         "commandExecution" => {
             let command = property(item, "command")
             if !complete {
+                if command.is_empty() { return }
                 append_step(mut project, command, step_label("execute", ""))
+                let last = project.messages.len() - 1
+                project.messages[last].command_id = property(item, "id")
             } else {
                 let exit = item.i64_or("exitCode", -1) ?? -1
                 let output = property(item, "aggregatedOutput")
-                let report = "$command (exit $exit)"
-                if !output.is_empty() { append_message(mut project, "tool", excerpt(output, 6000)) }
+                let report = if exit < 0 { "$command (no exit code)" } else { "$command (exit $exit)" }
+                let outcome = if exit < 0 { "Command ended" } else { "Exit $exit" }
+                append_result(mut project, excerpt(output, 6000), outcome, exit > 0 || property(item, "status") == "failed")
+                let last = project.messages.len() - 1
+                project.messages[last].command_id = property(item, "id")
+                let state = property(item, "status")
+                let outcome_status = if state == "failed" || exit > 0 { "failed" }
+                    else if state == "skipped" || state == "declined" { "skipped" }
+                    else if exit == 0 { "passed" } else { "unknown" }
+                record_check(mut run, command, outcome_status)
                 run.checks.push("$report\n")
             }
         }
-        "fileChange" => { if complete { append_message(mut project, "tool", "Applied a file change.") } }
+        "fileChange" => {
+            if complete {
+                let failed = property(item, "status") == "failed"
+                append_step(mut project, if failed { "File change failed" } else { "File change finished" }, step_label("edit", ""))
+                let last = project.messages.len() - 1
+                project.messages[last].tool_failed = failed
+            }
+        }
         "reasoning" => {
             if complete {
                 if !run.streamed_thinking {
@@ -1074,11 +1100,16 @@ priv fn codex_tool(mut project: Project, mut run: Connection, item: std.json.Cur
         "collabAgentToolCall" | "subAgent" => {
             let id = property(item, "id")
             let role = property(item, "agent")
-            if role.is_empty() { role = "Sub-agent" }
             let prompt = property(item, "prompt")
+            let status = match property(item, "status") {
+                "failed" => "failed"
+                "cancelled" | "interrupted" => "stopped"
+                _ => if complete { "done" } else { "running" }
+            }
             record_subagent(mut project, SubAgentUpdate {
-                id: id, role: role, prompt: prompt, status: if complete { "done" } else { "running" }
+                id: id.clone(), role: role, prompt: prompt, status: status.clone()
             })
+            if complete { subagent_result(mut project, id, property(item, "output"), status) }
         }
         _ => {}
     }
@@ -1160,7 +1191,15 @@ priv fn on_claude(mut project: Project, mut run: Connection, mut catalogs: Vec<P
                     let path = property(input, "file_path")
                     if path.is_empty() { path = property(input, "notebook_path") }
                     append_step(mut project, label, step_label(name, path))
+                    if !label.is_empty() && !path.is_empty() {
+                        let last = project.messages.len() - 1
+                        project.messages[last].tool_path = path.clone()
+                    }
                     let id = property(item, "id")
+                    if !label.is_empty() {
+                        let last = project.messages.len() - 1
+                        project.messages[last].command_id = id.clone()
+                    }
                     if name == "Task" || name == "Agent" || name == "invoke_subagent" {
                         let role = property(input, "description")
                         if role.is_empty() { role = property(input, "subagent_type") }
@@ -1182,11 +1221,14 @@ priv fn on_claude(mut project: Project, mut run: Connection, mut catalogs: Vec<P
             while (cursor.next_elem() ?? .None) is .Some(item) {
                 if property(item, "type") == "tool_result" {
                     let content = tool_result_text(field(item, "content"))
-                    if !content.is_empty() { append_message(mut project, "tool", excerpt(content, 6000)) }
                     let id = property(item, "tool_use_id")
                     let is_err = item.bool_or("is_error", false) ?? false
-                    subagent_finish(mut project, id, if is_err { "failed" } else { "done" })
+                    append_result(mut project, excerpt(content, 6000), if is_err { "Tool error" } else { "Result" }, is_err)
+                    let result_index = project.messages.len() - 1
+                    project.messages[result_index].command_id = id.clone()
+                    subagent_result(mut project, id, content, if is_err { "failed" } else { "done" })
                     if run.commands.remove(id) is .Some(command) {
+                        record_check(mut run, command, if is_err { "failed" } else { "unknown" })
                         let outcome = if is_err { "reported an error" } else { "returned a result" }
                         run.checks.push("$command ($outcome)\n")
                     }
@@ -1221,7 +1263,7 @@ priv fn on_claude(mut project: Project, mut run: Connection, mut catalogs: Vec<P
                     input: raw_json(input), view: move view, always: move always
                 })
                 // Claude Code asks again for some commands despite a session rule, so the app remembers too.
-                if run.allowed.contains(title) {
+                if !project.plan_mode && run.allowed.contains(title) {
                     let last = run.approvals.len() - 1
                     if last == 0 { answer_approval(project, mut run, "allow") }
                 }
@@ -1319,6 +1361,10 @@ priv fn on_acp(mut project: Project, mut run: Connection, mut catalogs: Vec<Prov
                         let tool_kind = property(update, "kind")
                         append_step(mut project, title, step_label(tool_kind, ""))
                         let id = property(update, "toolCallId")
+                        if !title.is_empty() {
+                            let last = project.messages.len() - 1
+                            project.messages[last].command_id = id.clone()
+                        }
                         let command = property(field(update, "rawInput"), "command")
                         let is_subagent_tool = tool_name == "invoke_subagent" || tool_name == "Task" || tool_name == "Agent" ||
                             (tool_name.is_empty() && command.is_empty() && tool_kind != "execute" && title.len() <= 120 &&
@@ -1337,14 +1383,23 @@ priv fn on_acp(mut project: Project, mut run: Connection, mut catalogs: Vec<Prov
                         let status = property(update, "status")
                         if status == "completed" || status == "failed" {
                             let title = property(update, "title")
-                            if !title.is_empty() { append_message(mut project, "tool", "$title ($status)") }
+                            append_result(mut project, title, status, status == "failed")
                             let id = property(update, "toolCallId")
-                            subagent_finish(mut project, id, if status == "failed" { "failed" } else { "done" })
-                            if run.commands.remove(id) is .Some(command) { run.checks.push("$command ($status)\n") }
+                            let result_index = project.messages.len() - 1
+                            project.messages[result_index].command_id = id.clone()
+                            let outcome = if status == "failed" { "failed" } else { "done" }
+                            subagent_result(mut project, id, "", outcome)
+                            if run.commands.remove(id) is .Some(command) {
+                                record_check(mut run, command, if status == "failed" { "failed" } else { "unknown" })
+                                run.checks.push("$command ($status)\n")
+                            }
                             let content = field(update, "content")
                             while (content.next_elem() ?? .None) is .Some(item) {
                                 let text = property(field(item, "content"), "text")
-                                if !text.is_empty() { append_message(mut project, "tool", excerpt(text, 6000)) }
+                                if !text.is_empty() {
+                                    append_result(mut project, excerpt(text, 6000), "Output", false)
+                                    subagent_result(mut project, id, text, outcome)
+                                }
                             }
                         }
                     }

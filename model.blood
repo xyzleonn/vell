@@ -12,6 +12,10 @@ priv struct Message {
     model: str = ""
     /// What a tool call does, in plain words. Empty on tool output, which has the same role.
     step: str = ""
+    tool_path: str = ""
+    command_id: str = ""
+    tool_result: str = ""
+    tool_failed: bool = false
 }
 
 @derive(std.Json)
@@ -65,6 +69,7 @@ priv struct ConversationFork {
 
 @derive(std.Json)
 priv struct SubAgent {
+    turn_id: str = ""
     id: str
     role: str
     provider: str = "codex"
@@ -380,6 +385,7 @@ priv struct Connection {
     previewed_checkpoint: str = ""
     explain_dir: str = ""
     checks: str = ""
+    command_results: Vec<CommandResult> = []
     commands: Map<str, str> = Map.new()
     active_terminals: Vec<str> = []
     needs_restart: bool = false
@@ -830,8 +836,6 @@ priv fn append_message(mut project: Project, role: str, data: str) {
     } else if role == "thinking" {
         project.stats.thinking_tokens += toks
         project.stats.context_used += toks
-    } else if role == "tool" {
-        project.stats.tool_calls += 1
     }
     project.messages.push(Message {
         turn_id: project.turn_id.clone(),
@@ -845,9 +849,19 @@ priv fn append_message(mut project: Project, role: str, data: str) {
 /// A tool call. `step` is what the row above the message box says while it runs.
 priv fn append_step(mut project: Project, data: str, move step: str) {
     if data.is_empty() { return }
+    project.stats.tool_calls += 1
     append_message(mut project, "tool", data)
     let last = project.messages.len() - 1
     project.messages[last].step = move step
+}
+
+/// Keep provider outcomes separate from output, which can contain arbitrary text.
+priv fn append_result(mut project: Project, text: str, outcome: str, failed: bool) {
+    if text.is_empty() && outcome.is_empty() { return }
+    append_message(mut project, "tool", if text.is_empty() { outcome } else { text })
+    let last = project.messages.len() - 1
+    project.messages[last].tool_result = outcome.clone()
+    project.messages[last].tool_failed = failed
 }
 
 priv fn agent_chunk(mut project: Project, text: str) {
@@ -995,7 +1009,9 @@ priv struct InboxEntry {
 
 priv fn render(mut app: App) needs { Desktop } {
     let inbox: Vec<InboxEntry> = []
+    let work: Vec<ChatWork> = []
     for i in 0..app.saved.projects.len() {
+        work.push(connection_work(app.saved.projects[i], app.connections[i], app.now))
         let queue = app.connections[i].approvals
         if queue.get_view(0) is .Some(next) {
             inbox.push(InboxEntry { chat: chat_id(app.saved.projects[i]), count: queue.len(),
@@ -1003,7 +1019,7 @@ priv fn render(mut app: App) needs { Desktop } {
         }
     }
     emit("inbox", "", std.json.encode(inbox))
-    emit("work", "", std.json.encode([chat_work(project, app.now) for project in app.saved.projects]))
+    emit("work", "", std.json.encode(work))
     let sel_idx = project_index(app, app.saved.selected)
     if sel_idx is .Some(index) {
         let limit = context_limit_for(app.saved, app.saved.projects[index])
@@ -1253,6 +1269,14 @@ priv fn record_subagent(mut project: Project, info: SubAgentUpdate) {
     if info.id.is_empty() { return }
     for sub in mut project.subagents {
         if sub.id == info.id {
+            if sub.turn_id != project.turn_id {
+                sub.turn_id = project.turn_id.clone()
+                sub.output = ""
+                sub.prompt = excerpt(info.prompt, 400)
+                sub.role = "Sub-agent"
+                sub.provider = project.provider.clone()
+                sub.model = project.model.clone()
+            }
             if !info.role.is_empty() { sub.role = info.role.clone() }
             if !info.status.is_empty() { sub.status = info.status.clone() }
             return
@@ -1260,6 +1284,7 @@ priv fn record_subagent(mut project: Project, info: SubAgentUpdate) {
     }
     if project.subagents.len() >= 32 { let _old = project.subagents.try_remove(0) }
     project.subagents.push(SubAgent {
+        turn_id: project.turn_id.clone(),
         id: info.id.clone(),
         role: if info.role.is_empty() { "Sub-agent" } else { info.role.clone() },
         provider: project.provider.clone(),
@@ -1269,6 +1294,20 @@ priv fn record_subagent(mut project: Project, info: SubAgentUpdate) {
         output: "",
         kind: "subagent"
     })
+}
+
+// Only provider delegates in the current turn may claim a tool result.
+priv fn subagent_result(mut project: Project, id: str, text: str, status: str) {
+    if id.is_empty() || project.turn_id.is_empty() { return }
+    for sub in mut project.subagents {
+        if sub.id != id || sub.turn_id != project.turn_id { continue }
+        sub.status = status.clone()
+        if !text.is_empty() && sub.output.len() < 6000 {
+            if !sub.output.is_empty() { sub.output.push("\n") }
+            sub.output.push(redact_export_text(excerpt(text, 6000 - std.num.min(sub.output.len(), 6000)), ""))
+        }
+        return
+    }
 }
 
 priv fn subagent_append(mut project: Project, id: str, text: str) {

@@ -172,6 +172,11 @@ priv fn turn_end(mut project: Project, mut run: Connection) {
     project.waiting = false
     if project.started_at > 0 { project.worked_secs = run.now - std.num.min(run.now, project.started_at) }
     project.started_at = 0
+    for sub in mut project.subagents {
+        if !sub.turn_id.is_empty() && sub.turn_id == project.turn_id && sub.status == "running" {
+            sub.status = if run.cancelled { "stopped" } else { "unknown" }
+        }
+    }
     project.finished_at = run.now
     project.offer_archive = !run.cancelled && !run.failure && all_tasks_done(project.tasks) && project.queued.is_empty()
     run.approvals.clear()
@@ -319,7 +324,11 @@ priv fn submit_prompt(mut app: App, index: u64, raw: str, mode: str) needs { Des
         return
     }
     if !can_dispatch_turn(app, index) || !app.saved.projects[index].queued.is_empty() {
+        let before = app.saved.projects[index].queued.len()
         queue_turn(mut app, index, text)
+        if mode != "queue" && app.saved.projects[index].running && app.saved.projects[index].queued.len() > before {
+            emit("notice", chat_id(app.saved.projects[index]), "Steering unavailable. Message queued for the next turn.")
+        }
         drain_turns(mut app)
         return
     }
@@ -374,6 +383,13 @@ priv fn is_slash_command(text: str) -> bool {
     text.starts_with("/") && !(text.split(" ").get_cloned(0).unwrap_or("")[1..].contains("/"))
 }
 
+priv fn task_guidance(provider: str, text: str, planning: bool) -> str {
+    if text.starts_with("/") || recommend_model(provider, text).reason != "complex task" { return "" }
+    let next = if planning { "Stay in plan mode. Include verification steps and wait for approval." }
+        else { "For authorized implementation, execute the steps, verify the result and report evidence or blockers." }
+    "[For multi-step work, state a short plan. Ask a focused question only when a missing decision affects scope or risk. $next Report changes in progress once. Avoid repeating the plan or prior explanations.]\n"
+}
+
 priv fn turn_lead(app: App, index: u64, text: str) -> TurnLead needs { std.sys.Env, std.sys.Fs } {
     let provider = app.saved.projects[index].provider.clone()
     let api = provider.starts_with("api:")
@@ -388,7 +404,7 @@ priv fn turn_lead(app: App, index: u64, text: str) -> TurnLead needs { std.sys.E
     let seen: Option<str> = if keeps_lead(app, provider) && (api || !fresh) { app.connections[index].lead_seen.clone() } else { .None }
     // Agentic API chats keep their history locally without a CLI session ID.
     let teach = fresh && !(api && seen.is_some() && !app.connections[index].local_messages.is_empty())
-    let rest = "${words_lead(app.saved, text, teach)}${question_lead(text, teach)}${context_for_prompt(app, index)}"
+    let rest = "${task_guidance(provider, text, app.saved.projects[index].plan_mode)}${words_lead(app.saved, text, teach)}${question_lead(text, teach)}${context_for_prompt(app, index)}"
     // Claude Code only runs a command that opens the message. The memory follows with the next prompt.
     if provider == "claude" && is_slash_command(text) { return TurnLead { rest: "$chat$rest" } }
     trim_lead(seen, stable, chat, rest)

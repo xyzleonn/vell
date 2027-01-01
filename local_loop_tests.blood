@@ -1,0 +1,65 @@
+namespace workbench
+
+test "local loop recognition requires three matching single-tool rounds and errors" {
+    let history: Vec<LocalMessage> = []
+    for id in ["one", "two", "three"] {
+        let call = LocalToolCall { id: id.clone(), name: "read_file", arguments: "{\"path\":\"a\"}" }
+        history.push(LocalMessage { role: "assistant", tool_calls: [move call] })
+        history.push(LocalMessage { role: "tool", tool_call_id: id.clone(), content: "Error: missing" })
+    }
+    assert local_repeated_failure(history)
+    history[5].content = "Error: permission denied"
+    assert !local_repeated_failure(history)
+    history[5].content = "Error: missing"
+    history[1].tool_call_id = "different"
+    assert !local_repeated_failure(history)
+    history[1].tool_call_id = "one"
+    for msg in mut history {
+        if msg.role == "assistant" { msg.tool_calls[0].name = "run_command" }
+    }
+    assert !local_repeated_failure(history)
+}
+
+test "local activity IDs distinguish batch entries and model steps" {
+    let p = Project { root: "/test" }
+    let run = Connection {}
+    for step in 1..3 {
+        run.local_step = step
+        for index in 0..2 {
+            run.local_active_call_idx = index
+            append_step(mut p, "read_file", "Reading")
+            local_mark_activity(mut p, run)
+            append_result(mut p, "body", "Result", false)
+            local_mark_activity(mut p, run)
+        }
+    }
+    assert p.messages.len() == 8
+    for i in 0..4 {
+        let id = p.messages[i * 2].command_id
+        assert !id.is_empty()
+        assert p.messages[i * 2 + 1].command_id == id
+        if i > 0 { assert p.messages[i * 2 - 1].command_id != id }
+    }
+}
+
+test "local compaction preserves goal, decisions, open steps and failed checks" {
+    let history: Vec<LocalMessage> = [
+        LocalMessage { role: "system", content: "System prompt" },
+        LocalMessage { role: "user", content: "Goal: harden Vell compaction" },
+        LocalMessage { role: "assistant", content: "Decision: keep snapshots project-relative" },
+        LocalMessage { role: "assistant", content: "Next: verify build and native tests" },
+        LocalMessage { role: "assistant", tool_calls: [LocalToolCall { id: "c0", name: "run_command", arguments: "{\"cmd\":\"blood test\"}" }] },
+        LocalMessage { role: "tool", tool_call_id: "c0", content: "exit=2\nassertion failed in test_x" }
+    ]
+    for i in 0..24 {
+        let id = "r$i"
+        history.push(LocalMessage { role: "assistant", tool_calls: [LocalToolCall { id: id.clone(), name: "read_file", arguments: "{\"path\":\"file_$i.blood\"}" }] })
+        history.push(LocalMessage { role: "tool", tool_call_id: id, content: "line content repeated to exceed local digest room $i 0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789" })
+    }
+    assert fold_local_messages(mut history, 2048, "[]")
+    assert history[1].content == "Goal: harden Vell compaction"
+    let digest = history[2].content
+    assert digest.contains("Decision: keep snapshots project-relative")
+    assert digest.contains("Next: verify build and native tests")
+    assert digest.contains("exit=2")
+}

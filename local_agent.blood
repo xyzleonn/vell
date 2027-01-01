@@ -226,13 +226,29 @@ priv fn compacted_digest(messages: Vec<LocalMessage>) -> str {
 priv fn folded_steps(prior: str, lines: Vec<str>) -> str {
     let earlier = std.text.join([line.clone() for line in prior.lines() if !line.starts_with(COMPACTED)], "\n")
     let out = if earlier.is_empty() { "" } else { "${excerpt(earlier, 1500)}\n" }
+    // A long run of reads can otherwise evict decisions and failed checks entirely.
+    let pinned: Vec<str> = []
     let from = lines.len()
-    let room = 4000 - out.len()
+    let room = 3200 - out.len()
     while from > 0 && lines[from - 1].len() <= room {
         from -= 1
         room -= lines[from].len()
     }
-    if from > 0 { out.push("- $from older steps left out\n") }
+    let at = from
+    let used: u64 = 0
+    while at > 0 && used < 520 {
+        at -= 1
+        let line = lines[at]
+        if (line.starts_with("- Tool result: exit=") && !line.starts_with("- Tool result: exit=0\n")) ||
+            line.starts_with("- Assistant: Decision:") || line.starts_with("- Assistant: Next:") {
+            pinned.push(line.clone())
+            used += line.len()
+        }
+    }
+    if from > 0 { out.push("- $from older steps condensed\n") }
+    while !pinned.is_empty() {
+        out.push(pinned.pop() ?? "")
+    }
     for i in from..lines.len() { out.push(lines[i]) }
     move out
 }
@@ -627,6 +643,12 @@ priv fn local_tool_post_alert(mut app: App, index: u64, args: std.json.Cursor, p
     "Posted alert $aid to Bloodline Assistant Inbox: $title"
 }
 
+/// The provider may reuse call IDs. Vell executes the batch by index within a turn.
+priv fn local_mark_activity(mut project: Project, run: Connection) {
+    let last = project.messages.len() - 1
+    project.messages[last].command_id = "local-${run.local_step}-${run.local_active_call_idx}"
+}
+
 priv fn spawn_local_delegate_tool(
     mut app: App,
     index: u64,
@@ -654,9 +676,10 @@ priv fn spawn_local_delegate_tool(
     let soul_block = assemble_agent_prompt(app.state_root, root, home, .Some(target_prof.clone()), !is_api)
 
     app.delegate_seq += 1
-    let did = "del-${app.delegate_seq}"
+    let did = "del-${app.saved.projects[index].turn_id}-${app.delegate_seq}"
     let key = "delegate:$did"
     append_step(mut app.saved.projects[index], "delegate_agent -> ${target_prof.name} ($provider): ${excerpt(task, 200)}", step_label("delegate_agent", ""))
+    local_mark_activity(mut app.saved.projects[index], app.connections[index])
 
     let req_dir = ""
     if is_api {
@@ -733,6 +756,9 @@ priv fn spawn_local_delegate_tool(
         Desktop.end_input(std.bytes.of_str(key))
     }
 
+    record_subagent(mut app.saved.projects[index], SubAgentUpdate {
+        id: did.clone(), role: target_prof.name.clone(), prompt: "", status: "running"
+    })
     app.connections[index].local_delegate = did.clone()
     app.delegate_bufs.insert(did.clone(), "")
     app.delegate_meta.insert(move did, PendingDelegate {
@@ -767,20 +793,21 @@ priv fn on_delegate_event(mut app: App, did: str, op: str, data: str) needs { De
     let was_busy = app.saved.projects[index].running
     let waiting = app.connections[index].approvals.len()
 
+    subagent_finish(mut app.saved.projects[index], did, if app.connections[index].cancelled { "stopped" } else { "failed" })
     // While a delegate runs there is no parent API process left to signal completion.
     if app.connections[index].cancelled {
         finish_turn(mut app.saved.projects[index], mut app.connections[index])
     } else if find_binding(app.saved, app.saved.projects[index].provider) is .Some(binding) {
         let target = if find_binding(app.saved, meta.provider) is .Some(found) { found.protocol.clone() } else { "" }
         let result = delegate_result(meta, target, raw, data)
+        subagent_append(mut app.saved.projects[index], did, excerpt(redact_export_text(result, ""), 6000))
+        if !is_tool_error_result(result) { subagent_finish(mut app.saved.projects[index], did, "done") }
         if app.connections[index].local_active_call_idx < app.connections[index].local_pending_calls.len() {
             let tc = app.connections[index].local_pending_calls[app.connections[index].local_active_call_idx].clone()
             if tc.id != meta.tool_call_id { return }
             record_local_tool_result(mut app.saved.projects[index], mut app.connections[index], tc, result)
             app.connections[index].local_active_call_idx += 1
-            if !stopped_after_errors(mut app.saved.projects[index], mut app.connections[index]) {
-                process_next_local_tool(mut app, index, binding)
-            }
+            process_next_local_tool(mut app, index, binding)
         }
     } else {
         app.connections[index].failure = true
@@ -1010,11 +1037,13 @@ priv fn process_next_local_tool(mut app: App, index: u64, binding: ApiBinding) n
     Desktop, std.sys.Env, std.sys.Fs, std.sys.Process
 } {
     let allowed = active_profile_tools(app.saved, app.saved.projects[index])
-    while app.connections[index].local_active_call_idx < app.connections[index].local_pending_calls.len() {
+    while true {
         if app.connections[index].cancelled {
             finish_turn(mut app.saved.projects[index], mut app.connections[index])
             return
         }
+        if stopped_after_errors(mut app.saved.projects[index], mut app.connections[index]) { return }
+        if app.connections[index].local_active_call_idx >= app.connections[index].local_pending_calls.len() { break }
         let tc = app.connections[index].local_pending_calls[app.connections[index].local_active_call_idx].clone()
         let arg_bytes = std.bytes.of_str(tc.arguments)
         let args = std.json.Cursor.new(arg_bytes)
@@ -1027,7 +1056,6 @@ priv fn process_next_local_tool(mut app: App, index: u64, binding: ApiBinding) n
         if !broken.is_empty() {
             record_local_tool_result(mut app.saved.projects[index], mut app.connections[index], tc, broken)
             app.connections[index].local_active_call_idx += 1
-            if stopped_after_errors(mut app.saved.projects[index], mut app.connections[index]) { return }
             continue
         }
         if tc.name == "request_folder_access" {
@@ -1097,6 +1125,11 @@ Reason: $reason", options: [
         }
 
         append_step(mut app.saved.projects[index], "${tc.name}: ${excerpt(tc.arguments, 240)}", step_label(tc.name, property(args, "path")))
+        local_mark_activity(mut app.saved.projects[index], app.connections[index])
+        if tc.name == "read_file" || tc.name == "write_file" || tc.name == "edit_file" {
+            let last = app.saved.projects[index].messages.len() - 1
+            app.saved.projects[index].messages[last].tool_path = property(args, "path")
+        }
         let proj_root = app.saved.projects[index].root.clone()
         let plan_mode = app.saved.projects[index].plan_mode
         let agent_slug = app.saved.projects[index].agent_profile.clone()
@@ -1113,16 +1146,41 @@ Reason: $reason", options: [
         }
         record_local_tool_result(mut app.saved.projects[index], mut app.connections[index], tc, result)
         app.connections[index].local_active_call_idx += 1
-        if stopped_after_errors(mut app.saved.projects[index], mut app.connections[index]) { return }
     }
     app.connections[index].local_pending_calls.clear()
     app.connections[index].local_active_call_idx = 0
     dispatch_local_model_step(mut app, index, binding)
 }
 
+/// Compare complete single-call rounds only. IDs change each round. Commands,
+/// batches and malformed arguments have ambiguous or shortened histories.
+priv fn local_repeated_failure(messages: Vec<LocalMessage>) -> bool {
+    let n = messages.len()
+    if n < 6 || messages[n - 2].tool_calls.len() != 1 { return false }
+    let call = messages[n - 2].tool_calls[0]
+    let reason = messages[n - 1].content
+    if call.name == "run_command" || call.name == "delegate_agent" || call.arguments == "{}" ||
+       call.arguments.len() >= 3000 || reason.len() >= 4000 || !is_tool_error_result(reason) { return false }
+    for i in 0..3 {
+        let at = n - 2 - i * 2
+        if messages[at].role != "assistant" || messages[at].tool_calls.len() != 1 ||
+           messages[at + 1].role != "tool" || messages[at + 1].content != reason { return false }
+        let previous = messages[at].tool_calls[0]
+        if previous.name != call.name || previous.arguments != call.arguments ||
+           messages[at + 1].tool_call_id != previous.id { return false }
+    }
+    true
+}
+
 priv fn stopped_after_errors(mut project: Project, mut run: Connection) -> bool needs { Desktop, std.sys.Fs } {
-    if run.local_consecutive_errors < 4 { return false }
-    append_message(mut project, "status", "Stopped after 4 tool or command errors in a row.")
+    if run.local_consecutive_errors < 3 { return false }
+    if run.local_consecutive_errors >= 4 {
+        append_message(mut project, "status", "Stopped after 4 tool or command errors in a row. Review the last result before sending a correction.")
+    } else {
+        if !local_repeated_failure(run.local_messages) { return false }
+        let name = run.local_pending_calls[0].name.clone()
+        append_message(mut project, "status", "Stopped after 3 identical $name failures (usual limit: 4 tool or command errors). Review the last result and send corrected instructions, or leave this turn stopped.")
+    }
     run.failure = true
     finish_turn(mut project, mut run)
     true
@@ -1131,6 +1189,7 @@ priv fn stopped_after_errors(mut project: Project, mut run: Connection) -> bool 
 /// False when the command could not start; its call is answered then.
 priv fn spawn_local_shell_tool(mut project: Project, mut run: Connection, tc: LocalToolCall, cmd: str) -> bool needs { Desktop } {
     append_step(mut project, "run_command: $cmd", step_label("run_command", ""))
+    local_mark_activity(mut project, run)
     run.local_tool_buf = ""
     let key = "localtool:${chat_id(project)}"
     if !spawn(key, project.root, "log", ["timeout", "120s", "/bin/sh", "-lc", cmd.clone()]) {
@@ -1149,7 +1208,8 @@ priv fn record_local_tool_result(mut project: Project, mut run: Connection, tc: 
         run.local_consecutive_errors = 0
     }
     let safe = redact_export_text(result, "")
-    append_message(mut project, "tool", excerpt(safe, 4000))
+    append_result(mut project, excerpt(safe, 4000), "Result", is_tool_error_result(result))
+    local_mark_activity(mut project, run)
     run.local_messages.push(LocalMessage {
         role: "tool",
         tool_call_id: tc.id.clone(),
@@ -1170,20 +1230,21 @@ priv fn on_local_tool_exit(mut app: App, index: u64, binding: ApiBinding, status
     let output = app.connections[index].local_tool_buf.clone()
     app.connections[index].local_tool_buf = ""
     app.connections[index].checks.push("$cmd (exit $status)\n")
+    record_check(mut app.connections[index], cmd, if status == "0" { "passed" } else { "failed" })
     let summary = "exit=$status\n${excerpt_ends(redact_export_text(output, ""), 8000)}"
     if status != "0" {
         app.connections[index].local_consecutive_errors += 1
     } else {
         app.connections[index].local_consecutive_errors = 0
     }
-    append_message(mut app.saved.projects[index], "tool", excerpt_ends(summary, 4000))
+    append_result(mut app.saved.projects[index], excerpt_ends(summary, 4000), "Exit $status", status != "0")
+    local_mark_activity(mut app.saved.projects[index], app.connections[index])
     app.connections[index].local_messages.push(LocalMessage {
         role: "tool",
         tool_call_id: tc.id.clone(),
         content: move summary
     })
     app.connections[index].local_active_call_idx += 1
-    if !app.connections[index].cancelled && stopped_after_errors(mut app.saved.projects[index], mut app.connections[index]) { return }
     process_next_local_tool(mut app, index, binding)
 }
 

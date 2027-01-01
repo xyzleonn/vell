@@ -475,12 +475,25 @@ priv fn remove_git_worktree(root: str, target: str) -> bool needs { std.sys.Proc
 }
 
 @derive(Eq, std.Json)
+priv struct CommandResult {
+    command: str
+    status: str
+}
+
+/// Record provider metadata only. Output text is never evidence of a test count.
+priv fn record_check(mut run: Connection, command: str, status: str) {
+    if command.is_empty() || run.command_results.len() >= 100 { return }
+    run.command_results.push(CommandResult { command: excerpt(command, 512), status: status.clone() })
+}
+
+@derive(Eq, std.Json)
 priv struct TurnReview {
     id: str
     label: str
     files: Vec<str>
     coverage: str
     checks: str
+    command_results: Vec<CommandResult> = []
     diff: str
 }
 
@@ -519,7 +532,8 @@ priv fn save_turn_checkpoint(
     if project.reviews.len() >= 10 { let _old = project.reviews.try_remove(0) }
     project.reviews.push(TurnReview {
         id: id.clone(), label: title.clone(), files: project.files.clone(),
-        diff: project.diff.clone(), coverage: coverage.clone(), checks: project.review_checks.clone()
+        diff: project.diff.clone(), coverage: coverage.clone(), checks: project.review_checks.clone(),
+        command_results: run.command_results.clone()
     })
     if project.files.is_empty() { return }
     if run.checkpoints.len() >= 10 {

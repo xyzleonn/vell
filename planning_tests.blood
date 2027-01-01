@@ -1,0 +1,45 @@
+namespace workbench
+
+test "planning capabilities and local tool boundaries follow the adapter" {
+    let supported: Vec<str> = ["codex", "claude", "antigravity", "api:fixture"]
+    for provider in supported {
+        assert provider_capabilities(provider).plan
+        assert provider_capabilities(provider).approval
+    }
+    let unsupported: Vec<str> = ["opencode", "cursor", "gemini", "unknown"]
+    for provider in unsupported {
+        let project = Project { root: "/fixture", provider: provider.clone(), plan_mode: true }
+        restore_chat(mut project)
+        assert !project.capabilities.plan
+        assert !project.plan_mode
+    }
+    let allowed: Vec<str> = []
+    let planning = local_tools_json_for(true, allowed, true)
+    let building = local_tools_json_for(false, allowed, true)
+    assert planning.contains("read_file")
+    let mutation: Vec<str> = ["edit_file", "write_file", "run_command", "delegate_agent", "memory_append", "memory_replace", "post_alert"]
+    for name in mutation {
+        assert !planning.contains(name)
+        assert building.contains(name)
+    }
+}
+
+test "parallel delegates retain their own result and ignore stale tool IDs" {
+    let project = Project { root: "/fixture", turn_id: "one" }
+    record_subagent(mut project, SubAgentUpdate { id: "a", role: "Reviewer", prompt: "Check", status: "running" })
+    record_subagent(mut project, SubAgentUpdate { id: "b", role: "Reviewer", prompt: "Check", status: "running" })
+    subagent_result(mut project, "b", "second", "failed")
+    subagent_result(mut project, "a", "first", "done")
+    assert project.subagents[0].output == "first"
+    assert project.subagents[1].output == "second"
+    project.turn_id = "two"
+    subagent_result(mut project, "b", "stale", "done")
+    assert project.subagents[1].status == "failed"
+    record_subagent(mut project, SubAgentUpdate { id: "a", role: "Scout", prompt: "Look", status: "running" })
+    assert project.subagents[0].output.is_empty()
+    assert project.subagents[0].prompt == "Look"
+    let run = Connection { cancelled: true }
+    turn_end(mut project, mut run)
+    assert project.subagents[0].status == "stopped"
+    assert project.subagents[1].status == "failed"
+}

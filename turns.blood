@@ -93,7 +93,13 @@ priv fn set_plan_mode(mut project: Project, mut run: Connection, on: bool) needs
     if project.plan_mode == on { return }
     project.plan_mode = on
     if project.running { run.needs_restart = true } else { restart_agent(project, mut run) }
-    notice(if on { "Plan mode on — agent will propose steps without changing files." } else { "Plan mode off." })
+    if !on { notice("Plan mode off."); return }
+    notice(match project.provider {
+        "antigravity" => "Plan mode requested. Antigravity does not guarantee read-only access. Review each permission."
+        "claude" => "Claude Code plan mode on. Review the plan before starting implementation."
+        "codex" => "Codex plan mode on. Read-only sandbox requested."
+        _ => "Plan mode on. Vell disables edits, commands and delegation in this chat."
+    })
 }
 
 priv fn can_steer(project: Project, run: Connection) -> bool {
