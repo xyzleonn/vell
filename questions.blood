@@ -21,6 +21,7 @@ priv fn question_lead(text: str, fresh: bool) -> str {
 
 priv fn q_strip_md(raw: str) -> str {
     let s = raw.trim()
+    if !s.contains("*") && !s.contains("_") && !s.contains("`") { return s.clone() }
     let out = ""
     let b = std.bytes.of_str(s)
     let i: u64 = 0

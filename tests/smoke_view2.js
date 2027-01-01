@@ -987,6 +987,34 @@ async function smoke() {
   await wait(() => !swarmed().length && $("swarm-start") && !$("swarm-task").value, "The swarm did not clear");
   $("panel-close").click();
 
+  // Question picker + /settled slash command + keyboard zoom on Linux
+  chat().pending_question = {
+    title: "Which approach should we take?",
+    options: [
+      { label: "Minimal dock bar", detail: "Compact single-row picker" },
+      { label: "Stacked cards", detail: "Roomy descriptions per idea" }
+    ]
+  };
+  drawState();
+  check(!$("question").hidden && $("question").querySelectorAll(".q-opt").length === 2, "Question picker did not render");
+  check($("question").querySelector(".q-title").textContent === "Which approach should we take?", "Wrong question title");
+  $("question").querySelector(".only").click();
+  await wait(() => $("question").hidden && !(chat().pending_question?.options?.length), "Question picker did not dismiss");
+  type("/settled");
+  submit();
+  await wait(() => model.projects.find(p => idOf(p) === a)?.chat_archived && $("input").value === "", "/settled did not archive chat");
+  archiveChat(model.projects.find(p => idOf(p) === a), "restore");
+  await wait(() => !model.projects.find(p => idOf(p) === a)?.chat_archived, "Chat did not restore after /settled");
+  select(a);
+  await wait(() => shown === a, "Could not reselect chat after /settled restore");
+  pin("chat", a);
+  await wait(() => model.projects.find(p => idOf(p) === a)?.chat_pinned, "Chat did not re-pin after /settled");
+  const scaleBefore = Number(model.prefs.font_scale || 100);
+  press(document.body, "=", { ctrlKey: true });
+  await wait(() => Number(model.prefs.font_scale) > scaleBefore, "Ctrl+= did not zoom in");
+  press(document.body, "-", { ctrlKey: true });
+  await wait(() => Number(model.prefs.font_scale) === scaleBefore, "Ctrl+- did not zoom back");
+
   // Markdown stays text
   const box = el("div");
   markdown(box, "# T\n\n- a\n- **b**\n\n| x | y |\n|---|---|\n| 1 | `2` |\n\n```js\nconst a = 1;\n```\n<img src=x onerror=alert(1)>");

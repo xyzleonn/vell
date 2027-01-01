@@ -883,6 +883,9 @@ document.addEventListener("keydown", event => {
     return;
   }
   if (mod && event.shiftKey && event.key.toLowerCase() === "b" && !modalOpen && chat()) { event.preventDefault(); $("toggle-panel").click(); return; }
+  if (mod && !event.altKey && (event.key === "=" || event.key === "+")) { event.preventDefault(); stepFontScale(1); return; }
+  if (mod && !event.altKey && (event.key === "-" || event.key === "_")) { event.preventDefault(); stepFontScale(-1); return; }
+  if (mod && !event.altKey && !event.shiftKey && event.key === "0") { event.preventDefault(); stepFontScale(0); return; }
   if (!mod || event.altKey || event.shiftKey) return;
   const run = { p: () => $("found-window").open ? $("found-window").close() : $("palette").open ? $("palette").close() : modalOpen || focusFind(), n: () => newChat(), o: () => send("chooseProject"),
     b: toggleSide, ",": openSettings, u: openUsage, i: () => chat() && openIssues(), k: () => chat() && openSkills(), r: openRecap, j: () => chat() && showNotes(),

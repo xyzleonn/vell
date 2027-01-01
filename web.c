@@ -22,7 +22,7 @@
 #define SESSION_TTL (30LL * 24 * 60 * 60 * G_USEC_PER_SEC)
 
 static const char *const ALLOWED[] = {
-    "ready", "select", "prompt", "stop", "approvalDecision", "setModel", "provider", "newChat", "renameChat",
+    "ready", "select", "prompt", "stop", "approvalDecision", "dismissQuestion", "dismissRecovery", "resumeQueue", "setModel", "provider", "newChat", "renameChat",
     "sessionList", "sessionOpen", "planMode", "unqueue", "editQueued", "compact", "fork", "switchFork", "listModels",
     "files", "mentionFiles", "commands", "quickSuggestions", "gitStatus", "dictSearch", "addRef", "deleteRef", NULL};
 

@@ -1088,7 +1088,7 @@ _vell() {
           _arguments '--days[Zeitraum in Tagen]:days:(1 7 14 30)' '--by-project[Nach Projekt gruppieren]' '--json[JSON-Ausgabe]'
           ;;
         completion)
-          _values 'shell' zsh
+          _values 'shell' zsh fish
           ;;
       esac
       ;;
@@ -1099,9 +1099,36 @@ compdef _vell vell
 """
 
 
+FISH_COMPLETION = r"""complete -c vell -f
+complete -c vell -n "__fish_use_subcommand" -a "chats" -d "Gespeicherte Vell-Chats auflisten"
+complete -c vell -n "__fish_use_subcommand" -a "show" -d "Nachrichtenverlauf eines Chats anzeigen"
+complete -c vell -n "__fish_use_subcommand" -a "search" -d "In allen Vell-Chats suchen"
+complete -c vell -n "__fish_use_subcommand" -a "usage" -d "Token-Verbrauch anzeigen"
+complete -c vell -n "__fish_use_subcommand" -a "status" -d "Vell-Status und verfügbare Agents prüfen"
+complete -c vell -n "__fish_use_subcommand" -a "build" -d "Vell aus dem Repo neu bauen"
+complete -c vell -n "__fish_use_subcommand" -a "update" -d "Repo pullen und Vell aktualisieren"
+complete -c vell -n "__fish_use_subcommand" -a "completion" -d "Shell-Completion ausgeben"
+complete -c vell -s a -l agent -xa "claude codex gemini opencode grok antigravity" -d "Agent wählen"
+complete -c vell -s m -l model -r -d "Modell wählen"
+complete -c vell -s r -l resume -r -d "Bestehenden Chat fortsetzen"
+complete -c vell -s p -l prompt -r -d "Einmaliger Prompt"
+complete -c vell -s C -l dir -xa "(__fish_complete_directories)" -d "Arbeitsverzeichnis"
+complete -c vell -n "__fish_seen_subcommand_from chats" -l all -d "Auch archivierte Chats"
+complete -c vell -n "__fish_seen_subcommand_from chats" -l json -d "JSON-Ausgabe"
+complete -c vell -n "__fish_seen_subcommand_from chats" -s n -l limit -r -d "Max. Anzahl"
+complete -c vell -n "__fish_seen_subcommand_from usage" -l days -xa "1 7 14 30" -d "Zeitraum in Tagen"
+complete -c vell -n "__fish_seen_subcommand_from usage" -l by-project -d "Nach Projekt gruppieren"
+complete -c vell -n "__fish_seen_subcommand_from usage" -l json -d "JSON-Ausgabe"
+complete -c vell -n "__fish_seen_subcommand_from completion" -xa "zsh fish" -d "Ziel-Shell"
+"""
+
+
 def cmd_completion(args: argparse.Namespace) -> int:
     if args.shell == "zsh":
         print(ZSH_COMPLETION.strip())
+        return 0
+    if args.shell == "fish":
+        print(FISH_COMPLETION.strip())
         return 0
     print(red(f"Nicht unterstützte Shell: {args.shell}"), file=sys.stderr)
     return 2
@@ -1148,7 +1175,7 @@ def build_subcommand_parser() -> argparse.ArgumentParser:
     p_update.set_defaults(func=cmd_update)
 
     p_comp = sub.add_parser("completion", help="Shell-Completion ausgeben")
-    p_comp.add_argument("shell", choices=["zsh"], help="Ziel-Shell")
+    p_comp.add_argument("shell", choices=["zsh", "fish"], help="Ziel-Shell")
     p_comp.set_defaults(func=cmd_completion)
 
     return parser

@@ -86,8 +86,8 @@ static const char *json_str_member(JsonObject *object, const char *name, const c
     return value ? value : fallback;
 }
 
-static gboolean close_on_signal(gpointer unused) {
-    (void)unused;
+static gboolean close_on_signal(gpointer id_ptr) {
+    if (id_ptr) *(guint *)id_ptr = 0;
     closed = true;
     return G_SOURCE_REMOVE;
 }
@@ -185,7 +185,7 @@ static void browser_message(WebKitUserContentManager *manager, WebKitJavascriptR
     JSCValue *message = webkit_javascript_result_get_js_value(result);
     g_autoptr(JSCValue) op = jsc_value_object_get_property(message, "op");
     g_autofree char *operation = jsc_value_to_string(op);
-    if (!strcmp(operation, "saveArtifact")) {
+    if (operation && !strcmp(operation, "saveArtifact")) {
         g_autoptr(JSCValue) name = jsc_value_object_get_property(message, "name");
         g_autoptr(JSCValue) data = jsc_value_object_get_property(message, "data");
         g_autofree char *filename = jsc_value_to_string(name);
@@ -329,8 +329,8 @@ int32_t bw_init(const char *directory, size_t length) {
     g_autofree char *uri = g_filename_to_uri(page, NULL, NULL);
     if (!uri || !g_file_test(page, G_FILE_TEST_IS_REGULAR)) return 0;
     signal(SIGPIPE, SIG_IGN);
-    sigterm_id = g_unix_signal_add(SIGTERM, close_on_signal, NULL);
-    sigint_id = g_unix_signal_add(SIGINT, close_on_signal, NULL);
+    sigterm_id = g_unix_signal_add(SIGTERM, close_on_signal, &sigterm_id);
+    sigint_id = g_unix_signal_add(SIGINT, close_on_signal, &sigint_id);
     children = g_hash_table_new(g_str_hash, g_str_equal);
     assets_directory = g_strdup(base);
     if (rebuilt_ui) {
@@ -362,7 +362,9 @@ int32_t bw_init(const char *directory, size_t length) {
     if (gdk_screen_get_resolution(screen) <= 0) gdk_screen_set_resolution(screen, 96);
     layout = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
     gtk_container_add(GTK_CONTAINER(window), layout);
-    shell_view = WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW, "is-ephemeral", TRUE, NULL));
+    g_autoptr(WebKitWebContext) shell_context = webkit_web_context_new_ephemeral();
+    webkit_web_context_set_cache_model(shell_context, WEBKIT_CACHE_MODEL_DOCUMENT_VIEWER);
+    shell_view = WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW, "web-context", shell_context, NULL));
     WebKitUserContentManager *bridge = webkit_web_view_get_user_content_manager(shell_view);
     g_signal_connect(bridge, "script-message-received::blood", G_CALLBACK(browser_message), NULL);
     g_autofree char *runner = g_build_filename(base, "artifact.html", NULL);
@@ -381,13 +383,16 @@ int32_t bw_init(const char *directory, size_t length) {
         webkit_user_content_manager_add_script(bridge, relay);
         webkit_user_script_unref(relay);
     } else webkit_user_content_manager_register_script_message_handler(bridge, "blood");
-    webkit_settings_set_enable_developer_extras(webkit_web_view_get_settings(shell_view), FALSE);
+    WebKitSettings *shell_settings = webkit_web_view_get_settings(shell_view);
+    webkit_settings_set_enable_developer_extras(shell_settings, FALSE);
+    webkit_settings_set_enable_page_cache(shell_settings, FALSE);
+    webkit_settings_set_enable_dns_prefetching(shell_settings, FALSE);
     GdkRGBA black = {0.039, 0.039, 0.039, 1};
     webkit_web_view_set_background_color(shell_view, &black);
     g_signal_connect(shell_view, "decide-policy", G_CALLBACK(navigation), NULL);
     g_signal_connect(shell_view, "run-file-chooser", G_CALLBACK(webkit_choose_files), NULL);
     // The interface is text and short transitions: drawing it on the CPU starts faster and uses less memory.
-    webkit_settings_set_hardware_acceleration_policy(webkit_web_view_get_settings(shell_view),
+    webkit_settings_set_hardware_acceleration_policy(shell_settings,
                                                      WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER);
     stack = gtk_overlay_new();
     gtk_container_add(GTK_CONTAINER(stack), GTK_WIDGET(shell_view));
@@ -1242,6 +1247,7 @@ void bw_shutdown(void) {
     g_clear_handle_id(&preview_retry, g_source_remove);
     if (window) { gtk_widget_destroy(window); window = NULL; shell_view = preview_view = parked = NULL; }
     g_clear_pointer(&shell_uri, g_free);
+    g_clear_pointer(&artifact_uri, g_free);
     g_clear_pointer(&preview_address, g_free);
     g_clear_pointer(&assets_directory, g_free);
 #endif

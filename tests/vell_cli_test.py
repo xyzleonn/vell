@@ -131,6 +131,12 @@ class VellCliTest(unittest.TestCase):
         self.assertIn("#compdef vell", out)
         self.assertNotIn("'open:", out)
 
+    def test_completion_fish(self):
+        rc, out = self._run_cli(["completion", "fish"])
+        self.assertEqual(rc, 0)
+        self.assertIn("complete -c vell", out)
+        self.assertIn("__fish_use_subcommand", out)
+
     def test_status_json(self):
         rc, out = self._run_cli(["status", "--json"])
         self.assertEqual(rc, 0)

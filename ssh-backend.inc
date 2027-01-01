@@ -117,8 +117,8 @@ static bool ssh_session(const char *state, const char *root) {
     if (nullfd < 0) _exit(1);
     for (int i=0; i<3; i++) if (dup2(nullfd,i) < 0) _exit(1);
     close(nullfd);
-    ssh_sigterm_id = g_unix_signal_add(SIGTERM, close_on_signal, NULL);
-    ssh_sigint_id = g_unix_signal_add(SIGINT, close_on_signal, NULL);
+    ssh_sigterm_id = g_unix_signal_add(SIGTERM, close_on_signal, &ssh_sigterm_id);
+    ssh_sigint_id = g_unix_signal_add(SIGINT, close_on_signal, &ssh_sigint_id);
     ssh_attach(pair[1]);
     close(pair[0]);
     ssh_accept_id = g_unix_fd_add(ssh_listener,G_IO_IN,ssh_accept,NULL);
