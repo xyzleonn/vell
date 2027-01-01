@@ -661,6 +661,25 @@ function extraHits(page) {
       } });
     }
   }
+  for (const hit of page.turns || []) {
+    const badge = hit.archived ? " (archived)" : "";
+    const role = { agent: "Reply", you: "You", error: "Error" }[hit.role] || hit.role;
+    rows.push({
+      kind: "Project chats",
+      label: `${hit.chat_title}${badge} · ${role}`,
+      hint: hit.text,
+      run: () => {
+        if (hit.chat_id && hit.chat_id !== model.selected) select(hit.chat_id);
+        if (hit.turn_id) {
+          setTimeout(() => {
+            showPanel("timeline");
+            const node = [...$("timeline").children].find(n => n.dataset.turn === hit.turn_id);
+            if (node) { node.open = true; node.querySelector("summary")?.focus(); node.scrollIntoView({ block: "start" }); }
+          }, 80);
+        }
+      }
+    });
+  }
   for (const path of page.paths) rows.push({ kind: "Files", label: path, run: () => openWorkspaceFiles(path) });
   for (const hit of page.files) rows.push({ kind: "Code", label: hit.path + " · " + hit.line, hint: hit.text,
     run: () => openWorkspaceFiles(hit.path, hit.line) });

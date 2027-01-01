@@ -75,11 +75,55 @@ priv fn pull_page(output: str, status: str) -> PullPage {
 }
 
 @derive(std.Json)
+priv struct TurnHit {
+    chat_id: str
+    chat_title: str
+    turn_id: str
+    role: str
+    archived: bool = false
+    text: str
+}
+
+@derive(std.Json)
 priv struct UnifiedHits {
     query: str
     paths: Vec<str>
     files: Vec<SearchHit>
     notes: Vec<SearchHit>
+    turns: Vec<TurnHit> = []
+}
+
+/// Search answers, prompts and errors across all chats (including archived) of the same project.
+priv fn search_project_turns(projects: Vec<Project>, owner: str, raw_query: str, limit: u64) -> Vec<TurnHit> {
+    let query = raw_query.trim()
+    let out: Vec<TurnHit> = []
+    if query.is_empty() || limit == 0 { return move out }
+    let p_idx = projects.len()
+    while p_idx > 0 && out.len() < limit {
+        p_idx -= 1
+        let item = projects[p_idx]
+        if owner_id(item) != owner { continue }
+        let title = if !item.title.is_empty() { item.title.clone() }
+            else { std.path.file_name(item.root) ?? item.root.clone() }
+        let m_idx = item.messages.len()
+        while m_idx > 0 && out.len() < limit {
+            m_idx -= 1
+            let msg = item.messages[m_idx]
+            let interesting = msg.role == "agent" || msg.role == "you" || msg.role == "error" || (msg.role == "tool" && msg.tool_failed)
+            if !interesting || !contains_ascii_ci(msg.text, query) { continue }
+            let snippet = redact_export_text(excerpt(msg.text.trim().replace("\n", " "), 140), "")
+            if snippet.is_empty() { continue }
+            out.push(TurnHit {
+                chat_id: chat_id(item),
+                chat_title: title.clone(),
+                turn_id: msg.turn_id.clone(),
+                role: if msg.role == "tool" { "error" } else { msg.role.clone() },
+                archived: item.chat_archived,
+                text: move snippet
+            })
+        }
+    }
+    move out
 }
 
 @derive(std.Json)

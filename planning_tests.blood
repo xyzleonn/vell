@@ -43,3 +43,52 @@ test "parallel delegates retain their own result and ignore stale tool IDs" {
     assert project.subagents[0].status == "stopped"
     assert project.subagents[1].status == "failed"
 }
+
+test "project-wide chat search finds active and archived chats in the same project only" {
+    let p1 = Project {
+        root: "/proj/a",
+        title: "Active chat",
+        messages: [Message { turn_id: "t1", role: "agent", text: "Fixed the cache invalidation race." }]
+    }
+    let p2 = Project {
+        root: "/proj/a",
+        id: "/proj/a#2",
+        parent: "/proj/a",
+        title: "Old chat",
+        chat_archived: true,
+        messages: [Message { turn_id: "t2", role: "tool", tool_failed: true, text: "cache timeout error" }]
+    }
+    let other = Project {
+        root: "/proj/b",
+        title: "Other project",
+        messages: [Message { turn_id: "t3", role: "agent", text: "cache in another repo" }]
+    }
+    let hits = search_project_turns([move p1, move p2, move other], "/proj/a", "cache", 8)
+    assert hits.len() == 2
+    assert hits[0].chat_id == "/proj/a#2" && hits[0].archived && hits[0].role == "error"
+    assert hits[1].chat_id == "/proj/a" && !hits[1].archived && hits[1].role == "agent"
+}
+
+test "context meter computes estimated cost, cache savings and soft budget warning" {
+    let p = Project {
+        root: "/proj/cost",
+        provider: "claude",
+        active_model: "claude-sonnet-5-6",
+        stats: ProjectStats {
+            turns: 4,
+            input_tokens: 1_000_000,
+            cached_tokens: 800_000,
+            output_tokens: 100_000,
+            context_used: 50_000,
+            context_limit: 200_000
+        }
+    }
+    let rates: Vec<ModelRate> = []
+    let meter = context_meter_with_cost(p, 200_000, rates, 100)
+    // uncached_in = 200k @ $2/M = $0.40, cached = 800k @ $0.10/M = $0.08, out = 100k @ $10/M = $1.00 => $1.48
+    // cache saved = 800k * ($2 - $0.10) / 1M = $1.52
+    let has_cost = for r in meter.rows { if r.label == "Est. session cost" && r.value.contains("$1.48") { break true } } else { false }
+    let has_saved = for r in meter.rows { if r.label == "Cache saved" && r.value.contains("$1.52") { break true } } else { false }
+    assert has_cost && has_saved
+    assert meter.budget_note.contains("$1.48") && meter.budget_note.contains("$1.00")
+}
