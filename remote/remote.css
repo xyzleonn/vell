@@ -613,6 +613,19 @@ details.work > pre {
   color: var(--text);
 }
 .recovery-bar > span { flex: 1 1 14rem; min-width: 0; }
+.worked-note.clickable { cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.diff-meta { font-size: 13px; color: var(--muted); display: grid; gap: 4px; margin-bottom: 10px; }
+.diff-file { border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); margin-bottom: 8px; overflow: hidden; }
+.diff-file > summary { padding: 10px 12px; display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; min-width: 0; }
+.diff-file .diff-path { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.diff-add-count { color: var(--green); font-variant-numeric: tabular-nums; }
+.diff-del-count { color: var(--red); font-variant-numeric: tabular-nums; }
+.diff-file pre { margin: 0; padding: 8px 10px; border-top: 1px solid var(--line); background: var(--bg); font: 12px/1.5 var(--mono); overflow-x: auto; max-height: 55vh; }
+.diff-file code { display: block; }
+.diff-file .add { display: block; color: var(--green); }
+.diff-file .del { display: block; color: var(--red); }
+.diff-file .hunk { display: block; color: var(--faint); margin-top: 4px; }
+.diff-file .ctx { display: block; color: var(--muted); }
 
 .approval-card {
   max-width: 68ch;

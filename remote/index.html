@@ -46,6 +46,9 @@
         </button>
 
         <div class="topbar-actions">
+          <button type="button" class="chip-btn" id="open-diff" hidden aria-label="Review changes">
+            <span id="diff-count">Changes</span>
+          </button>
           <button type="button" class="badge-btn" id="open-approvals" hidden aria-label="Pending approvals">
             <span class="badge-dot" aria-hidden="true"></span>
             <span id="approvals-count">0</span>
@@ -186,6 +189,17 @@
       </button>
     </div>
     <div class="sheet-body" id="approvals-body"></div>
+  </dialog>
+
+  <!-- Changes & Turn Review Sheet -->
+  <dialog class="sheet" id="diff-sheet" closedby="any" aria-labelledby="diff-sheet-title">
+    <div class="sheet-head">
+      <h2 id="diff-sheet-title">Changes</h2>
+      <button type="button" class="icon-btn" data-close="diff-sheet" aria-label="Close changes">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body" id="diff-body"></div>
   </dialog>
 
   <!-- Rename Chat Dialog -->

@@ -460,6 +460,8 @@
     if (over) {
       const note = footer || el("div", { className: "worked-note" });
       if (note.textContent !== over) note.textContent = over;
+      note.classList.toggle("clickable", Boolean(review && (review.files?.length || review.checks?.trim() || review.diff)));
+      note.onclick = review && (review.files?.length || review.checks?.trim() || review.diff) ? () => openDiffSheet() : null;
       if (!note.isConnected) log.append(note);
     } else if (footer) {
       footer.remove();
@@ -576,6 +578,86 @@
       el("pre", { textContent: approval.title, tabIndex: 0 }),
       el("div", { className: "approval-actions" }, ...buttons),
     );
+  }
+
+  /* Changes & Turn Review Sheet */
+  function parseDiffFiles(diff) {
+    const out = [];
+    const lines = String(diff || "").split("\n");
+    let file = null, header = false;
+    const start = () => { file = { path: "", rows: [], add: 0, del: 0 }; out.push(file); };
+    const clean = (text, snapshot = false) => snapshot
+      ? text.replace(/ \((before|after)\)$/, "") : text.replace(/^[ab]\//, "").replace(/\t.*$/, "");
+    lines.forEach((row, i) => {
+      if (row.startsWith("diff --git ")) { start(); header = true; file.path = clean(row.slice(row.lastIndexOf(" b/") + 1)); return; }
+      if (row.startsWith("--- ") && lines[i + 1]?.startsWith("+++ ")) {
+        if (!header) start();
+        header = true;
+        const snapshot = lines[i + 2]?.startsWith("@@ line ");
+        const after = clean(lines[i + 1].slice(4), snapshot);
+        file.path = after === "/dev/null" ? clean(row.slice(4), snapshot) : after;
+        return;
+      }
+      if (!file) return;
+      if (row.startsWith("@@")) { header = false; file.rows.push(["hunk", row]); return; }
+      if (header) return;
+      if (row.startsWith("+")) { file.add++; file.rows.push(["add", row]); }
+      else if (row.startsWith("-")) { file.del++; file.rows.push(["del", row]); }
+      else file.rows.push(["ctx", row]);
+    });
+    return out.filter(f => f.path);
+  }
+
+  function latestReview(item) {
+    if (!item) return null;
+    return (item.turn_id && item.reviews?.find(r => r.id === item.turn_id)) || item.reviews?.at(-1) || null;
+  }
+
+  function drawDiffSheet() {
+    const item = chat();
+    const review = latestReview(item);
+    const hasDiff = Boolean(review && (review.files?.length || review.checks?.trim() || review.diff));
+    $("open-diff").hidden = !hasDiff;
+    if (hasDiff) {
+      const n = review.files?.length || 0;
+      $("diff-count").textContent = n ? `${n} ${n === 1 ? "file" : "files"}` : "Checks";
+    }
+    if (!$("diff-sheet").open) return;
+    if (!hasDiff) {
+      $("diff-body").replaceChildren(el("div", { className: "empty-state" }, el("p", { textContent: "No changes recorded for this turn." })));
+      return;
+    }
+    const files = parseDiffFiles(review.diff || "");
+    const add = files.reduce((n, f) => n + f.add, 0);
+    const del = files.reduce((n, f) => n + f.del, 0);
+    const nodes = [];
+    const meta = el("div", { className: "diff-meta" });
+    if (files.length) meta.append(el("strong", { textContent: `${files.length} ${files.length === 1 ? "file" : "files"} · +${add} −${del}` }));
+    if (review.coverage) meta.append(el("span", { textContent: review.coverage }));
+    const checks = commandSummary(review);
+    if (checks) meta.append(el("span", { textContent: `Commands · ${checks}` }));
+    if (meta.childElementCount) nodes.push(meta);
+    if (review.checks?.trim()) {
+      nodes.push(el("details", { className: "diff-file" },
+        el("summary", {}, el("span", { className: "diff-path", textContent: checks ? `Checks · ${checks}` : "Command results" })),
+        el("pre", { tabIndex: 0, textContent: review.checks.trim() })));
+    }
+    for (const [i, file] of files.entries()) {
+      const rows = file.rows.slice(0, 600).map(([kind, text]) => el("span", { className: kind, textContent: text || " " }));
+      if (file.rows.length > 600) rows.push(el("span", { className: "hunk", textContent: `${file.rows.length - 600} more lines` }));
+      nodes.push(el("details", { className: "diff-file", open: i < 4 },
+        el("summary", {},
+          el("span", { className: "diff-path", textContent: file.path }),
+          ...(file.add ? [el("span", { className: "diff-add-count", textContent: `+${file.add}` })] : []),
+          ...(file.del ? [el("span", { className: "diff-del-count", textContent: `−${file.del}` })] : [])),
+        el("pre", { tabIndex: 0 }, el("code", {}, ...rows))));
+    }
+    $("diff-body").replaceChildren(...nodes);
+  }
+
+  function openDiffSheet() {
+    $("diff-sheet").showModal();
+    drawDiffSheet();
   }
 
   function drawInbox() {
@@ -936,6 +1018,7 @@
     act("listModels");
     drawControlsSheet();
   });
+  $("open-diff").addEventListener("click", openDiffSheet);
   $("open-approvals").addEventListener("click", () => {
     $("approvals-sheet").showModal();
     drawInbox();
@@ -1008,6 +1091,7 @@
     drawLog();
     drawDock(item);
     drawControlsSheet();
+    drawDiffSheet();
   }
 
   function takeState(next) {
