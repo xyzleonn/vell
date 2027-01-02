@@ -109,6 +109,7 @@ async function smoke() {
   search.dispatchEvent(new Event("input"));
   check(!$("model-empty").hidden && !$("model-choices").childElementCount, "Missing empty search feedback");
   search.value = "CODEX-DEEP";
+  check(getComputedStyle($("picker")).backgroundColor.startsWith("rgb("), "The model picker background should be opaque");
   search.dispatchEvent(new Event("input"));
   check($("model-empty").hidden && $("model-choices").childElementCount === 1, "Model ID search failed");
   press(search, "ArrowDown");
