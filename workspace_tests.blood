@@ -1601,15 +1601,37 @@ test "automatic compaction waits for a ready session and fires once per threshol
     project.running = false
     project.provider = "opencode"
     assert !compact_due(project, run, 85)
+
+    // Token-based threshold (400k default) triggers at 400k on 1M windows,
+    // caps at 85% on smaller windows, and works when context_limit is unknown.
+    project.provider = "codex"
+    project.stats.context_limit = 1000000
+    project.stats.context_used = 399999
+    assert !compact_due(project, run, 400000)
+    project.stats.context_used = 400000
+    assert compact_due(project, run, 400000)
+    project.stats.context_limit = 200000
+    project.stats.context_used = 169999
+    assert !compact_due(project, run, 400000)
+    project.stats.context_used = 170000
+    assert compact_due(project, run, 400000)
+    project.stats.context_limit = 0
+    project.stats.context_used = 400000
+    assert compact_due(project, run, 400000)
 }
 
 test "reading preferences retain named themes and allow manual chapters" {
+    let defaults = UiPrefs {}
+    assert defaults.auto_compact == 400000
     let prefs = UiPrefs { theme: "forest", chapter_size: 0, auto_compact: 100, terminal_history: 10 }
     clamp_prefs(mut prefs)
     assert prefs.theme == "forest"
     assert prefs.chapter_size == 0
     assert prefs.auto_compact == 95
     assert prefs.terminal_history == 1000
+    let high = UiPrefs { auto_compact: 2000000 }
+    clamp_prefs(mut high)
+    assert high.auto_compact == 1000000
 }
 
 test "routing economizes within a provider while considering task complexity" {

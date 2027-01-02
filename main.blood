@@ -1317,7 +1317,8 @@ priv fn child_event(mut app: App, op: str, key: str, data: str) needs {
         if app.connections[index].streaming_only { return }
         if compacting && !app.saved.projects[index].running {
             let stats = app.saved.projects[index].stats
-            if stats.context_used < stats.context_limit * app.saved.prefs.auto_compact / 100 {
+            let limit = compact_limit(stats.context_limit, app.saved.prefs.auto_compact)
+            if limit > 0 && stats.context_used < limit {
                 app.connections[index].compact_requested = false
             }
             drain_turns(mut app)

@@ -130,16 +130,31 @@ priv fn can_compact_session(project: Project, run: Connection) -> bool {
         (project.provider == "codex" || project.provider == "claude" || project.provider == "antigravity")
 }
 
+priv fn compact_limit(context_limit: u64, threshold: u64) -> u64 {
+    if threshold == 0 { return 0 }
+    if threshold <= 100 {
+        if context_limit == 0 { return 0 }
+        return context_limit * threshold / 100
+    }
+    if context_limit > 0 {
+        let cap = context_limit * 85 / 100
+        if cap < threshold { return cap }
+    }
+    threshold
+}
+
 priv fn compact_due(project: Project, run: Connection, threshold: u64) -> bool {
-    threshold > 0 && project.stats.context_limit > 0 && !run.compact_requested &&
+    let limit = compact_limit(project.stats.context_limit, threshold)
+    limit > 0 && !run.compact_requested &&
         !run.failure && !run.cancelled && (project.phase == "finished" || project.phase == "queued") &&
         can_compact_session(project, run) &&
-        project.stats.context_used >= project.stats.context_limit * threshold / 100
+        project.stats.context_used >= limit
 }
 
 priv fn auto_compact(mut project: Project, mut run: Connection, threshold: u64) needs { Desktop } {
     // Re-arm only after usage falls, even if a provider keeps reporting the old count.
-    if project.stats.context_used < project.stats.context_limit * threshold / 100 {
+    let limit = compact_limit(project.stats.context_limit, threshold)
+    if limit > 0 && project.stats.context_used < limit {
         run.compact_requested = false
     }
     if compact_due(project, run, threshold) {

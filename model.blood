@@ -22,7 +22,7 @@ priv struct Message {
 priv struct UiPrefs {
     theme: str = "system"
     chapter_size: u64 = 5
-    auto_compact: u64 = 85
+    auto_compact: u64 = 400000
     chat_width: u64 = 46
     terminal_history: u64 = 4000
     queue_by_default: bool = false
@@ -578,7 +578,11 @@ priv fn clamp_u64(value: u64, lo: u64, hi: u64) -> u64 {
 priv fn clamp_prefs(mut prefs: UiPrefs) {
     let themes: Vec<str> = ["dark", "light", "midnight", "forest", "plum", "paper"]
     if !themes.contains(prefs.theme) { prefs.theme = "system" }
-    if prefs.auto_compact != 0 { prefs.auto_compact = clamp_u64(prefs.auto_compact, 60, 95) }
+    if prefs.auto_compact > 0 && prefs.auto_compact <= 100 {
+        prefs.auto_compact = clamp_u64(prefs.auto_compact, 60, 95)
+    } else if prefs.auto_compact > 100 {
+        prefs.auto_compact = clamp_u64(prefs.auto_compact, 50000, 1000000)
+    }
     if prefs.chapter_size != 0 { prefs.chapter_size = clamp_u64(prefs.chapter_size, 3, 30) }
     prefs.chat_width = clamp_u64(prefs.chat_width, 36, 80)
     prefs.terminal_history = clamp_u64(prefs.terminal_history, 1000, 20000)
